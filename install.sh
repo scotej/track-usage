@@ -150,6 +150,8 @@ Check your connection, or that this release exists: https://github.com/$REPO/rel
             printf 'but to run track-usage by name, add this to your shell profile:\n\n'
             case "${SHELL:-}" in
                 */fish) printf '  fish_add_path %s\n' "$shown" ;;
+                # The $PATH here is meant literally: it's a line for their profile.
+                # shellcheck disable=SC2016
                 *) printf '  export PATH="%s:$PATH"\n' "$shown" ;;
             esac
             ;;

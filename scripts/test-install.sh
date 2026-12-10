@@ -7,6 +7,9 @@
 # CI runs this on Linux and macOS. On Linux it builds the static musl binary,
 # because that's the one people actually download.
 
+# The tildes further down are literal text we expect to find, not paths.
+# shellcheck disable=SC2088
+
 set -eu
 
 cd "$(dirname "$0")/.."
@@ -33,9 +36,19 @@ sandboxed() {
     env -i HOME="$home" PATH=/usr/bin:/bin NO_COLOR=1 "$@"
 }
 
-check() {
-    if ! eval "$1"; then
-        echo "FAILED: $1" >&2
+# expect "what should be true" command...
+expect() {
+    what=$1
+    shift
+    if ! "$@"; then
+        echo "FAILED: $what" >&2
+        exit 1
+    fi
+}
+
+absent() {
+    if [ -e "$1" ]; then
+        echo "FAILED: $1 should not exist" >&2
         exit 1
     fi
 }
@@ -54,18 +67,18 @@ if sandboxed TRACK_USAGE_BASE_URL="file://$work/bad" sh install.sh 2>"$work/err"
     echo "FAILED: a tampered archive was installed" >&2
     exit 1
 fi
-check 'grep -q "match its checksum" "$work/err"'
-check '[ ! -e "$home/.local/bin/track-usage" ]'
-check '[ ! -e "$home/.claude/settings.json" ]'
+expect "it says why" grep -q "match its checksum" "$work/err"
+absent "$home/.local/bin/track-usage"
+absent "$home/.claude/settings.json"
 
 step "install, the way curl | sh runs it"
 mkdir -p "$home/.claude"
 printf '{\n  "model": "opus",\n  "statusLine": {\n    "type": "command",\n    "command": "old-status-line"\n  }\n}\n' >"$home/.claude/settings.json"
 cp "$home/.claude/settings.json" "$work/settings.before"
 sandboxed TRACK_USAGE_BASE_URL="$base" sh <install.sh
-check '[ -x "$home/.local/bin/track-usage" ]'
-check 'grep -q "\"command\": \"~/.local/bin/track-usage statusline\"" "$home/.claude/settings.json"'
-check 'grep -q "\"model\": \"opus\"" "$home/.claude/settings.json"'
+expect "the binary is installed" test -x "$home/.local/bin/track-usage"
+expect "the hook is set" grep -q '"command": "~/.local/bin/track-usage statusline"' "$home/.claude/settings.json"
+expect "other settings survive" grep -q '"model": "opus"' "$home/.claude/settings.json"
 
 step "the hook renders a line"
 now=$(date +%s)
@@ -73,28 +86,28 @@ payload=$(printf '{"session_id":"11111111-1111-4111-8111-111111111111","workspac
 hook=$(sed -n 's/.*"command": "\(.*\)".*/\1/p' "$home/.claude/settings.json")
 line=$(printf '%s' "$payload" | sandboxed /bin/sh -c "$hook")
 echo "$line"
-check '[ "$line" = "~/code | ctx 47% | 5h 38% left (2h00m) | \$0.42" ]'
+expect "the line is right" test "$line" = "~/code | ctx 47% | 5h 38% left (2h00m) | \$0.42"
 
 step "doctor agrees"
 sandboxed "$home/.local/bin/track-usage" doctor
 
 step "installing again updates in place"
 sandboxed TRACK_USAGE_BASE_URL="$base" sh install.sh | tee "$work/again"
-check 'grep -q "already your Claude Code status line" "$work/again"'
+expect "it notices it's already hooked up" grep -q "already your Claude Code status line" "$work/again"
 
 step "TRACK_USAGE_NO_HOOK and TRACK_USAGE_BIN_DIR are honoured"
 other=$work/other-home
 mkdir -p "$other"
 env -i HOME="$other" PATH=/usr/bin:/bin TRACK_USAGE_NO_HOOK=1 TRACK_USAGE_BIN_DIR="$other/tools" \
     TRACK_USAGE_BASE_URL="$base" sh install.sh
-check '[ -x "$other/tools/track-usage" ]'
-check '[ ! -e "$other/.claude/settings.json" ]'
+expect "the binary went where it was told" test -x "$other/tools/track-usage"
+absent "$other/.claude/settings.json"
 
 step "uninstall puts everything back"
 sandboxed "$home/.local/bin/track-usage" uninstall
-check 'cmp -s "$home/.claude/settings.json" "$work/settings.before"'
-check '[ ! -e "$home/.local/bin/track-usage" ]'
-check '[ ! -e "$home/.config/track-usage" ]'
-check '[ ! -e "$home/.local/state/track-usage" ]'
+expect "settings.json is back as it was" cmp -s "$home/.claude/settings.json" "$work/settings.before"
+absent "$home/.local/bin/track-usage"
+absent "$home/.config/track-usage"
+absent "$home/.local/state/track-usage"
 
 printf '\nThe installer works.\n'

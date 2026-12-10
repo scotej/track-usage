@@ -34,7 +34,9 @@ impl Panel {
                 &mut slave,
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
-                &mut size,
+                // A raw pointer, because the parameter is `*mut` on macOS and
+                // `*const` on Linux.
+                &raw mut size,
             );
             assert_eq!(rc, 0, "openpty failed");
             (File::from_raw_fd(master), OwnedFd::from_raw_fd(slave))
