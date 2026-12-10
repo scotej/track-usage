@@ -35,9 +35,10 @@ curl -fsSL https://raw.githubusercontent.com/scotej/track-usage/main/install.sh 
 ```
 
 That fetches the build for your machine into `~/.local/bin`, checks it against
-the release checksum, and points Claude Code's status line at it. It shows up
-within a few seconds. If you already had a status line, it's kept, and
-`track-usage uninstall` puts it back exactly as it was.
+the release checksum, and points Claude Code's status line at it. The line
+appears within a few seconds, or in your next session at the latest. If you
+already had a status line, it's kept, and `track-usage uninstall` puts it back
+exactly as it was. Run the same command again whenever you want to update.
 
 It runs on macOS and Linux, on Intel and ARM. There's no native Windows build yet.
 
@@ -46,7 +47,8 @@ It runs on macOS and Linux, on Intel and ARM. There's no native Windows build ye
 Paste this into Claude Code, or whichever coding agent you use:
 
 ```text
-Install track-usage for me by following https://raw.githubusercontent.com/scotej/track-usage/main/INSTALL.md
+Install track-usage for me. The steps are at
+https://raw.githubusercontent.com/scotej/track-usage/main/INSTALL.md
 ```
 
 [INSTALL.md](INSTALL.md) is written for agents. Every step runs without
