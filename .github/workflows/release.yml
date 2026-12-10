@@ -51,9 +51,15 @@ jobs:
           binary=target/${{ matrix.target }}/release/track-usage
           file "$binary"
           case "${{ matrix.target }}" in
-            *-apple-darwin)
+            aarch64-apple-darwin)
               # Apple silicon refuses to run unsigned code. The linker signs
               # ad hoc; make sure that actually happened.
+              codesign --verify --verbose "$binary"
+              ;;
+            x86_64-apple-darwin)
+              # Intel Macs don't insist on a signature and the linker doesn't
+              # add one, so give it the same ad hoc signature as the ARM build.
+              codesign --sign - "$binary"
               codesign --verify --verbose "$binary"
               ;;
             *-linux-musl)
@@ -64,8 +70,12 @@ jobs:
               fi
               ;;
           esac
-          "$binary" --version
-          "$binary" preview
+          if [ "${{ matrix.target }}" = x86_64-apple-darwin ] && ! arch -x86_64 /usr/bin/true 2>/dev/null; then
+            echo "No Rosetta on this runner. The Intel build gets run by the verify job instead."
+          else
+            "$binary" --version
+            "$binary" preview
+          fi
 
       - name: Package
         run: sh scripts/package.sh ${{ matrix.target }} dist
@@ -112,7 +122,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel]
     steps:
       - name: Run the installer the way the README says to
         run: |
