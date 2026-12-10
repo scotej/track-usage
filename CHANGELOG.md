@@ -2,6 +2,17 @@
 
 Notable changes to track-usage, newest first.
 
+## [0.2.2] - 2026-12-10
+
+- When a limit was reset early, the status line no longer flips between the
+  old and new figures. Open sessions that hadn't heard from the API since the
+  reset kept reporting the old number, and it was believed because it was
+  higher. Now only a session that has just had a reply can move a limit that
+  has gone down.
+- Idle sessions were sometimes taken for busy ones because their cost was
+  compared at more precision than the ledger keeps. That let their stale
+  numbers through, and set off transcript scans that weren't needed.
+
 ## [0.2.1] - 2026-12-10
 
 - `track-usage doctor` shows today's spend in your own currency, like

@@ -73,6 +73,11 @@ pub struct Observed {
 struct Known {
     used: f64,
     resets_at: i64,
+    /// Usage has gone down at some point in this window, which happens when
+    /// it's reset early. Sessions that haven't heard from the API since still
+    /// carry the old, higher number, so from now on only a fresh reading may
+    /// move it.
+    lowered: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -152,12 +157,17 @@ fn merge(known: &mut Option<Known>, seen: Option<&Window>, fresh: bool, now: i64
         Some(k) if resets_at > k.resets_at + SAME_WINDOW => true,
         // An earlier one: a view of a window that's already over.
         Some(k) if resets_at < k.resets_at - SAME_WINDOW => fresh,
+        Some(k) if k.lowered => fresh && (seen.used > k.used || seen.used < k.used - REAL_DROP),
         Some(k) => seen.used > k.used || (fresh && seen.used < k.used - REAL_DROP),
     };
     if adopt {
+        let lowered = known.is_some_and(|k| {
+            (resets_at - k.resets_at).abs() <= SAME_WINDOW && (k.lowered || seen.used < k.used)
+        });
         let reading = Known {
             used: seen.used,
             resets_at,
+            lowered,
         };
         merged.changed |= *known != Some(reading);
         merged.rolled = before.is_some_and(|b| (resets_at - b.resets_at).abs() > SAME_WINDOW);
@@ -201,10 +211,12 @@ impl Ledger {
             })
             .unwrap_or_default();
         let limit = |name: &str| {
-            let (used, resets_at) = pair(value.get("limits")?.get(name)?)?;
+            let entry = value.get("limits")?.get(name)?;
+            let (used, resets_at) = pair(entry)?;
             Some(Known {
                 used,
                 resets_at: resets_at as i64,
+                lowered: entry.get(2).and_then(Value::as_u64) == Some(1),
             })
         };
         ledger.five_hour = limit("five_hour");
@@ -222,7 +234,14 @@ impl Ledger {
         let mut limits = Map::new();
         for (name, known) in [("five_hour", self.five_hour), ("seven_day", self.weekly)] {
             if let Some(known) = known {
-                limits.insert(name.to_string(), json!([known.used, known.resets_at]));
+                // The third entry is left off unless it's set, so older
+                // versions, which read only the first two, still load it.
+                let entry = if known.lowered {
+                    json!([known.used, known.resets_at, 1])
+                } else {
+                    json!([known.used, known.resets_at])
+                };
+                limits.insert(name.to_string(), entry);
             }
         }
         json!({
@@ -242,6 +261,10 @@ impl Ledger {
         let now = seen.now;
 
         if let (Some(id), Some(cost)) = (seen.session, seen.cost_usd) {
+            // Compare at the precision the file keeps. Otherwise a cost that
+            // was rounded down on saving looks like new spend on every render,
+            // and an idle session's old numbers get taken as fresh.
+            let cost = micro(cost);
             match self.sessions.get_mut(id) {
                 Some(entry) => {
                     // Cost only moves when the API answers. A counter that
@@ -387,6 +410,18 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_cost_is_not_mistaken_for_new_spend() {
+        let mut ledger = Ledger::default();
+        // Claude Code reports more decimals than the file keeps, and this one
+        // rounds down when it's saved.
+        let cost = 333.951_597_4;
+        ledger.apply(&seen("a", cost, T0));
+        let mut back = Ledger::from_value(&serde_json::from_str(&ledger.to_json()).unwrap());
+        let (observed, changed) = back.apply(&seen("a", cost, T0 + 10));
+        assert!(!observed.spent && !changed);
+    }
+
+    #[test]
     fn eta_follows_the_recent_slope() {
         let mut ledger = Ledger::default();
         let mut look = |used: f64, now: i64| {
@@ -441,21 +476,72 @@ mod tests {
             shown(&reading(&mut ledger, "a", 1.0, 50.0, reset, T0 + 10)),
             60.0
         );
+        // New spend and a number a hair lower: two sessions racing, keep ours.
+        reading(&mut ledger, "b", 1.0, 61.0, reset, T0 + 20);
+        assert_eq!(
+            shown(&reading(&mut ledger, "a", 1.5, 60.0, reset, T0 + 30)),
+            61.0
+        );
+        // Anyone reporting more is believed.
+        assert_eq!(
+            shown(&reading(&mut ledger, "b", 1.0, 70.0, reset, T0 + 40)),
+            70.0
+        );
         // New spend and a clearly lower number: usage really was adjusted.
         assert_eq!(
-            shown(&reading(&mut ledger, "a", 1.5, 50.0, reset, T0 + 20)),
+            shown(&reading(&mut ledger, "a", 2.0, 50.0, reset, T0 + 50)),
             50.0
         );
-        // New spend and a number a hair lower: two sessions racing, keep ours.
-        reading(&mut ledger, "b", 1.0, 51.0, reset, T0 + 30);
+    }
+
+    #[test]
+    fn an_early_reset_is_not_undone_by_sessions_that_missed_it() {
+        let mut ledger = Ledger::default();
+        let reset = T0 + 86_400;
+        // The week is nearly gone when it's reset early. The reset time stays.
+        reading(&mut ledger, "busy", 1.0, 97.0, reset, T0);
+        reading(&mut ledger, "idle", 5.0, 97.0, reset, T0);
         assert_eq!(
-            shown(&reading(&mut ledger, "a", 2.0, 50.0, reset, T0 + 40)),
-            51.0
+            shown(&reading(&mut ledger, "busy", 2.0, 3.0, reset, T0 + 60)),
+            3.0
         );
-        // Anyone reporting more is always believed.
+        // The idle session hasn't heard from the API since, so it still says
+        // 97. That used to win, and the line flipped between the two.
+        let idle = reading(&mut ledger, "idle", 5.0, 97.0, reset, T0 + 70);
+        assert_eq!(shown(&idle), 3.0);
+        assert!(!idle.1, "a stale reading is nothing to save");
+        // Fresh readings still move it, up as usual...
         assert_eq!(
-            shown(&reading(&mut ledger, "b", 1.0, 70.0, reset, T0 + 50)),
-            70.0
+            shown(&reading(&mut ledger, "busy", 3.0, 4.0, reset, T0 + 120)),
+            4.0
+        );
+        // ...without letting the old number back in.
+        assert_eq!(
+            shown(&reading(&mut ledger, "idle", 5.0, 97.0, reset, T0 + 130)),
+            4.0
+        );
+        // Once the idle session hears back, it knows too.
+        assert_eq!(
+            shown(&reading(&mut ledger, "idle", 6.0, 5.0, reset, T0 + 140)),
+            5.0
+        );
+        // Every render is its own process, so this has to survive a save.
+        let back = Ledger::from_value(&serde_json::from_str(&ledger.to_json()).unwrap());
+        assert_eq!(back.weekly, ledger.weekly);
+        assert!(back.weekly.unwrap().lowered);
+        // The next window starts with a clean slate.
+        reading(&mut ledger, "busy", 4.0, 1.0, reset + 7 * 86_400, T0 + 200);
+        assert!(!ledger.weekly.unwrap().lowered);
+        assert_eq!(
+            shown(&reading(
+                &mut ledger,
+                "idle",
+                6.0,
+                2.0,
+                reset + 7 * 86_400,
+                T0 + 210
+            )),
+            2.0
         );
     }
 
