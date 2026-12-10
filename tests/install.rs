@@ -136,7 +136,7 @@ fn replaces_an_existing_status_line_and_puts_it_back() {
     // no trailing newline, because there wasn't one.
     assert_eq!(
         installed,
-        "{\n    \"statusLine\": {\n        \"padding\": 2,\n        \"type\": \"command\",\n        \"command\": \"~/.local/bin/track-usage statusline\",\n        \"refreshInterval\": 15\n    },\n    \"theme\": \"dark\"\n}"
+        "{\n    \"statusLine\": {\n        \"type\": \"command\",\n        \"command\": \"~/.local/bin/track-usage statusline\",\n        \"padding\": 2,\n        \"refreshInterval\": 15\n    },\n    \"theme\": \"dark\"\n}"
     );
     // The untouched original is kept as a backup too.
     assert_eq!(

@@ -52,12 +52,7 @@ pub fn install(paths: &Paths) -> Result<Installed, String> {
                 Installed::Repointed
             }
         }
-        Some(old) => {
-            if let Some(padding) = old.get("padding") {
-                ours.insert("padding".to_string(), padding.clone());
-            }
-            Installed::Replaced(describe(old))
-        }
+        Some(old) => Installed::Replaced(describe(old)),
         None => Installed::Added,
     };
     if matches!(outcome, Installed::AlreadyThere) {
@@ -65,6 +60,13 @@ pub fn install(paths: &Paths) -> Result<Installed, String> {
     }
     ours.insert("type".to_string(), json!("command"));
     ours.insert("command".to_string(), json!(command));
+    if matches!(outcome, Installed::Replaced(_)) {
+        // Padding is about how the line sits in the terminal, not about which
+        // command draws it, so it carries over from the line being replaced.
+        if let Some(padding) = previous.as_ref().and_then(|old| old.get("padding")) {
+            ours.insert("padding".to_string(), padding.clone());
+        }
+    }
     ours.entry("refreshInterval".to_string())
         .or_insert(json!(REFRESH_INTERVAL));
 

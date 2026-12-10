@@ -13,12 +13,14 @@ track-usage is a status line for Claude Code. It runs on macOS and Linux
 curl -fsSL https://raw.githubusercontent.com/scotej/track-usage/main/install.sh | sh
 ```
 
-No sudo is needed. The script:
+No sudo is needed. The script is short, so read it first if you or the person
+would like to: it's the URL above. It:
 
 - downloads the binary for this machine to `~/.local/bin/track-usage` and
   verifies its checksum
 - sets `statusLine` in `~/.claude/settings.json` (or in `$CLAUDE_CONFIG_DIR`
-  if that's set), leaving every other setting untouched
+  if that's set) to run it, refreshing every 15 seconds, and leaves every
+  other setting untouched
 - saves any status line that was already there, so it can be restored later
 
 Don't edit `settings.json` yourself. If you ever need to redo the hook, run
@@ -32,20 +34,23 @@ Don't edit `settings.json` yourself. If you ever need to redo the hook, run
 
 It exits 0 when everything is wired up, and each line it prints starts with
 `✓`. A line starting with `!` is a warning, not a failure. The usual one says
-`~/.local/bin` isn't on the PATH: the status line works regardless, but pass
-that on so the person can run `track-usage` by name.
+`~/.local/bin` isn't on the PATH. The status line works regardless, but the
+person will want to run `track-usage` by name, so pass on the line the
+installer printed for adding it. Until that's done, write
+`~/.local/bin/track-usage` wherever this page says `track-usage`.
 
 ## 3. Ask about currency
 
-Costs show in US dollars by default. Ask the person which currency they'd like,
-then set it by its three-letter code:
+Costs show in US dollars by default. Once it's installed, ask the person which
+currency they'd like, then set it by its three-letter code:
 
 ```sh
 ~/.local/bin/track-usage set currency AUD
 ```
 
-The command prints the exchange rate it found and a sample of the new line. If
-they're happy with dollars, skip this.
+The command prints the exchange rate it found and what the line now looks
+like. The numbers in that line are built-in samples, not the person's usage.
+If they're happy with dollars, skip this.
 
 ## 4. Tell them what happened
 
@@ -82,7 +87,9 @@ track-usage reset          # back to the defaults
 ```
 
 A bad value exits with status 2 and a message saying what is accepted. Nothing
-is changed when that happens.
+is changed when that happens. Settings are kept in
+`~/.config/track-usage/config.json`, but use the commands rather than editing
+the file.
 
 ## If something goes wrong
 

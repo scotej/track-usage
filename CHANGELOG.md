@@ -2,6 +2,17 @@
 
 Notable changes to track-usage, newest first.
 
+## [0.1.1] - 2026-12-10
+
+- `track-usage set` and `reset` now say that the line they echo back uses
+  sample numbers, so it isn't mistaken for real usage.
+- When replacing an existing status line, the new entry in `settings.json` is
+  written in the usual order (`type`, `command`, then the rest).
+- A reading of a rate-limit window that has already ended no longer feeds the
+  time-to-limit trend.
+- The install guide for agents is clearer about using the full path until
+  `~/.local/bin` is on the PATH.
+
 ## [0.1.0] - 2026-12-10
 
 The first release.
@@ -26,4 +37,5 @@ The first release.
 - A one-line installer with checksum verification, and prebuilt binaries for
   macOS and Linux on arm64 and x86_64.
 
+[0.1.1]: https://github.com/scotej/track-usage/releases/tag/v0.1.1
 [0.1.0]: https://github.com/scotej/track-usage/releases/tag/v0.1.0

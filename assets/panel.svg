@@ -8,7 +8,7 @@
 <g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="14" style="white-space:pre" xml:space="preserve">
 <text x="42.8" y="73.0" fill="#39c5cf" font-weight="600" textLength="8.4" lengthAdjust="spacing">≡</text>
 <text x="59.6" y="73.0" fill="#f0f6fc" font-weight="600" textLength="92.4" lengthAdjust="spacing">track-usage</text>
-<text x="160.4" y="73.0" fill="#768390" textLength="42.0" lengthAdjust="spacing">0.1.0</text>
+<text x="160.4" y="73.0" fill="#768390" textLength="42.0" lengthAdjust="spacing">0.1.1</text>
 <circle cx="643.4" cy="68.5" r="3.6" fill="#57ab5a"/>
 <text x="656.0" y="73.0" fill="#768390" textLength="33.6" lengthAdjust="spacing">live</text>
 <text x="698.0" y="73.0" fill="#768390" textLength="16.8" lengthAdjust="spacing">in</text>

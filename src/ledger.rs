@@ -117,11 +117,10 @@ pub fn observe(paths: &Paths, seen: &Seen, burn_window_min: i64) -> Stats {
             util::sweep_stale_tmp(&paths.state_dir, seen.now);
         }
     }
-    let five_hour_used = applied.five_hour.as_ref().map(|w| w.used);
     Stats {
         five_hour: applied.five_hour,
         weekly: applied.weekly,
-        ..ledger.stats(seen.now, today, burn_window_min, five_hour_used)
+        ..ledger.stats(seen.now, today, burn_window_min, applied.trend_used)
     }
 }
 
@@ -144,6 +143,8 @@ struct Applied {
     change: Change,
     five_hour: Option<Window>,
     weekly: Option<Window>,
+    /// The 5-hour usage to estimate from, when the reading is a current one.
+    trend_used: Option<f64>,
 }
 
 /// One limit after folding a session's reading into the shared one.
@@ -155,6 +156,8 @@ struct Merged {
     changed: bool,
     /// A new window began, so the old trend no longer applies.
     rolled: bool,
+    /// The reading describes a window that has already ended.
+    expired: bool,
 }
 
 /// Folds one session's view of a rate-limit window into the shared record.
@@ -175,9 +178,15 @@ fn merge(known: &mut Option<Known>, seen: Option<&Window>, fresh: bool, now: i64
     merged.window = Some(seen.clone());
     // Without a reset time there's no telling which window a reading belongs
     // to, so it's shown as given and kept out of the shared record.
-    let Some(resets_at) = seen.resets_at.filter(|at| *at > now) else {
+    let Some(resets_at) = seen.resets_at else {
         return merged;
     };
+    if resets_at <= now {
+        // Old news about a window that's over. Shown as given, but it mustn't
+        // steer the trend for the window we're in now.
+        merged.expired = true;
+        return merged;
+    }
     let adopt = match known {
         None => true,
         // A later reset time: a new window has begun.
@@ -335,7 +344,12 @@ impl Ledger {
             self.trend.clear();
         }
 
-        if let Some(used) = five_hour.window.as_ref().map(|w| w.used) {
+        let trend_used = five_hour
+            .window
+            .as_ref()
+            .filter(|_| !five_hour.expired)
+            .map(|w| w.used);
+        if let Some(used) = trend_used {
             self.trend
                 .retain(|(t, _)| *t >= now - TREND_WINDOW && *t <= now);
             // The percentage only falls when the window rolls over, and the
@@ -362,6 +376,7 @@ impl Ledger {
             change,
             five_hour: five_hour.window,
             weekly: weekly.window,
+            trend_used,
         }
     }
 
@@ -697,10 +712,14 @@ mod tests {
     fn a_finished_window_is_forgotten() {
         let mut ledger = Ledger::default();
         reading(&mut ledger, "a", 1.0, 60.0, T0 + 100, T0);
-        // Past the reset, an old reading is shown as given but not kept.
-        let late = reading(&mut ledger, "a", 1.0, 60.0, T0 + 100, T0 + 200);
-        assert_eq!(shown(&late), 60.0);
+        let trend = ledger.trend.clone();
+        // Past the reset, an old reading is shown as given, but it isn't kept
+        // and it doesn't feed the trend.
+        let late = reading(&mut ledger, "a", 1.0, 75.0, T0 + 100, T0 + 200);
+        assert_eq!(shown(&late), 75.0);
+        assert_eq!(late.trend_used, None);
         assert!(ledger.five_hour.is_none());
+        assert_eq!(ledger.trend, trend);
     }
 
     #[test]

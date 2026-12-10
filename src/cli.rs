@@ -222,10 +222,7 @@ fn set_command(rest: &[&str]) -> i32 {
     } else {
         println!("{key} = {value}  ({note})");
     }
-    println!(
-        "\n  {}",
-        sample_line(&paths, &config, Style::for_stdout().color)
-    );
+    print_sample(&paths, &config);
     0
 }
 
@@ -251,10 +248,7 @@ fn reset_command() -> i32 {
     let paths = Paths::detect();
     let _ = std::fs::remove_file(paths.config_file());
     println!("Settings are back to the defaults.");
-    println!(
-        "\n  {}",
-        sample_line(&paths, &Config::default(), Style::for_stdout().color)
-    );
+    print_sample(&paths, &Config::default());
     0
 }
 
@@ -270,6 +264,13 @@ fn preview_command(rest: &[&str]) -> i32 {
     };
     println!("{}", sample_line(&paths, &config, color));
     0
+}
+
+/// Shows what a change did. The numbers are the built-in sample, so say so:
+/// nobody should mistake them for their own usage.
+fn print_sample(paths: &Paths, config: &Config) {
+    let line = sample_line(paths, config, Style::for_stdout().color);
+    println!("\nThe line now looks like this (sample numbers, not your usage):\n\n  {line}");
 }
 
 fn print_settings(config: &Config) {
