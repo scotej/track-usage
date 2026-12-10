@@ -2,6 +2,11 @@
 
 Notable changes to track-usage, newest first.
 
+## [0.2.1] - 2026-12-10
+
+- `track-usage doctor` shows today's spend in your own currency, like
+  everything else does.
+
 ## [0.2.0] - 2026-12-10
 
 Burn rate and spend are now worked out from Claude Code's transcripts instead
@@ -61,6 +66,7 @@ The first release.
 - A one-line installer with checksum verification, and prebuilt binaries for
   macOS and Linux on arm64 and x86_64.
 
+[0.2.1]: https://github.com/scotej/track-usage/releases/tag/v0.2.1
 [0.2.0]: https://github.com/scotej/track-usage/releases/tag/v0.2.0
 [0.1.1]: https://github.com/scotej/track-usage/releases/tag/v0.1.1
 [0.1.0]: https://github.com/scotej/track-usage/releases/tag/v0.1.0

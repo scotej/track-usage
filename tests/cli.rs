@@ -370,6 +370,15 @@ fn doctor_checks_estimates_against_claude_codes_own_figures() {
     let out = text(&sandbox.run(&["doctor"]).stdout);
     assert!(out.contains("! No price yet for claude-future-9."), "{out}");
 
+    // Amounts follow the chosen currency once a rate is on hand.
+    sandbox.write(
+        &sandbox.config_file(),
+        r#"{"panels": ["cost"], "currency": "AUD"}"#,
+    );
+    sandbox.write(&sandbox.state("rates.json"), r#"{"rates": {"AUD": 1.5}}"#);
+    let out = text(&sandbox.run(&["doctor"]).stdout);
+    assert!(out.contains("from your transcripts, A$"), "{out}");
+
     // With updates off, it says so.
     sandbox.ok(&["set", "price-updates", "off"]);
     let out = text(&sandbox.run(&["doctor"]).stdout);

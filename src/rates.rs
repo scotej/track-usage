@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use serde_json::{json, Value};
 
 use crate::background;
+use crate::currency::Money;
 use crate::paths::Paths;
 use crate::util;
 
@@ -36,6 +37,18 @@ impl Rates {
             return Some(1.0);
         }
         self.table.get(code).copied()
+    }
+}
+
+/// How to show a dollar amount to this user: in their currency if we already
+/// have a rate for it, otherwise in dollars. Never goes to the network.
+pub fn display(paths: &Paths, currency: &str) -> (Money, f64) {
+    let rate = load(paths)
+        .and_then(|r| r.get(currency))
+        .filter(|_| currency != "USD");
+    match rate {
+        Some(rate) => (Money::new(currency), rate),
+        None => (Money::new("USD"), 1.0),
     }
 }
 

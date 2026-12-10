@@ -3,7 +3,6 @@
 use std::collections::BTreeMap;
 
 use crate::config::Config;
-use crate::currency::Money;
 use crate::paths::Paths;
 use crate::prices::{Table, Tokens};
 use crate::rates;
@@ -31,15 +30,8 @@ pub fn run(args: &[&str]) -> i32 {
     let table = Table::load(&paths);
     let snapshot = scan::snapshot(&paths);
 
-    // Show the user's currency if we already have a rate for it. A report
-    // never goes to the network for one.
-    let rate = rates::load(&paths)
-        .and_then(|r| r.get(&config.currency))
-        .filter(|_| config.currency != "USD");
-    let (money, rate) = match rate {
-        Some(rate) => (Money::new(&config.currency), rate),
-        None => (Money::new("USD"), 1.0),
-    };
+    // In the user's currency if a rate is on hand. A report never fetches one.
+    let (money, rate) = rates::display(&paths, &config.currency);
 
     let today = timefmt::local_day(util::now());
     let oldest = timefmt::day_key(today - (days - 1));

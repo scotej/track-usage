@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 
 use crate::cli::Style;
 use crate::config::Config;
-use crate::currency::Money;
 use crate::install::{self, Hook};
 use crate::ledger;
 use crate::paths::Paths;
@@ -164,7 +163,7 @@ fn usage_checks(paths: &Paths, config: &Config, now: i64) -> Vec<(Level, String)
     let mut checks = Vec::new();
     let table = Table::load(paths);
     let snapshot = scan::snapshot(paths);
-    let dollars = Money::new("USD");
+    let (money, rate) = rates::display(paths, &config.currency);
 
     let today = timefmt::day_key(timefmt::local_day(now));
     let spent_today = snapshot
@@ -178,7 +177,7 @@ fn usage_checks(paths: &Paths, config: &Config, now: i64) -> Vec<(Level, String)
             0 => "No Claude Code transcripts found yet, so there's nothing to add up".to_string(),
             n => format!(
                 "Read {n} requests from your transcripts, {} spent today",
-                dollars.amount(spent_today.usd)
+                money.amount(spent_today.usd * rate)
             ),
         },
     ));

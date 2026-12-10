@@ -1,6 +1,6 @@
 [package]
 name = "track-usage"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 rust-version = "1.89"
 description = "A status line for Claude Code: limits, burn rate and spend, in your own currency."
