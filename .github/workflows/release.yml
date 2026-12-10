@@ -1,0 +1,128 @@
+name: Release
+
+# Pushing a tag like v0.1.0 builds the four binaries, publishes them as a
+# GitHub release, then installs from that release on real machines to make
+# sure the one-line installer in the README works.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, os: macos-latest }
+          - { target: x86_64-apple-darwin, os: macos-latest }
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the tag matches Cargo.toml
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          case "$GITHUB_REF_NAME" in
+            "v$version" | "v$version"-*) ;;
+            *) echo "Tag $GITHUB_REF_NAME doesn't match Cargo.toml ($version)" >&2; exit 1 ;;
+          esac
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add ${{ matrix.target }}
+
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Check the binary
+        run: |
+          binary=target/${{ matrix.target }}/release/track-usage
+          file "$binary"
+          case "${{ matrix.target }}" in
+            *-apple-darwin)
+              # Apple silicon refuses to run unsigned code. The linker signs
+              # ad hoc; make sure that actually happened.
+              codesign --verify --verbose "$binary"
+              ;;
+            *-linux-musl)
+              # Static, so it runs on any distro regardless of its libc.
+              if ldd "$binary" 2>/dev/null | grep -q '=>'; then
+                echo "$binary links against shared libraries" >&2
+                exit 1
+              fi
+              ;;
+          esac
+          "$binary" --version
+          "$binary" preview
+
+      - name: Package
+        run: sh scripts/package.sh ${{ matrix.target }} dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l dist
+          # Release notes are this version's section of the changelog.
+          version=${GITHUB_REF_NAME#v}
+          awk -v heading="## [${version%%-*}]" '
+            /^## / { printing = index($0, heading) == 1; next }
+            printing
+          ' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "See CHANGELOG.md for what changed." > notes.md
+          prerelease=""
+          case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag $prerelease
+
+  verify:
+    name: Install from the release (${{ matrix.os }})
+    needs: publish
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    steps:
+      - name: Run the installer the way the README says to
+        run: |
+          export HOME="$RUNNER_TEMP/home"
+          mkdir -p "$HOME"
+          curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_REF_NAME/install.sh" \
+            | TRACK_USAGE_VERSION="$GITHUB_REF_NAME" sh
+          "$HOME/.local/bin/track-usage" doctor
+          now=$(date +%s)
+          line=$(printf '{"session_id":"11111111-1111-4111-8111-111111111111","workspace":{"current_dir":"%s/code"},"cost":{"total_cost_usd":0.42,"total_duration_ms":3600000},"context_window":{"remaining_percentage":47},"rate_limits":{"five_hour":{"used_percentage":62,"resets_at":%s}}}' "$HOME" "$((now + 7230))" \
+            | NO_COLOR=1 sh -c "$(sed -n 's/.*"command": "\(.*\)".*/\1/p' "$HOME/.claude/settings.json")")
+          echo "$line"
+          [ "$line" = "~/code | ctx 47% | 5h 38% left (2h00m) | \$0.42" ]

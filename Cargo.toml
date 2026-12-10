@@ -1,0 +1,26 @@
+[package]
+name = "track-usage"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+description = "A status line for Claude Code: limits, burn rate and spend, in your own currency."
+license = "MIT"
+repository = "https://github.com/scotej/track-usage"
+readme = "README.md"
+keywords = ["claude-code", "statusline", "usage", "cli", "tui"]
+categories = ["command-line-utilities"]
+exclude = ["assets/", "scripts/", ".github/"]
+
+[dependencies]
+libc = "0.2"
+serde = "1"
+# preserve_order keeps the key order of settings.json when we add our hook;
+# arbitrary_precision keeps every number in it exactly as written.
+serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
