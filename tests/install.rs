@@ -268,8 +268,7 @@ fn uninstall_leaves_someone_elses_status_line_alone() {
 fn a_path_with_spaces_is_quoted() {
     let sandbox = Sandbox::new();
     let odd = sandbox.home.join("My Tools/track-usage");
-    fs::create_dir_all(odd.parent().unwrap()).unwrap();
-    fs::copy(BIN, &odd).unwrap();
+    place_executable(Path::new(BIN), &odd);
     let output = sandbox.command_for(&odd, &["install"]).output().unwrap();
     assert!(output.status.success());
     let command = settings(&sandbox)["statusLine"]["command"]
@@ -284,5 +283,4 @@ fn a_path_with_spaces_is_quoted() {
         .env("HOME", &sandbox.home);
     let line = feed(shell, &payload(SESSION_A, 0.42, 62.0).to_string());
     assert!(line.contains("ctx"), "{line}");
-    let _ = Path::new(&command);
 }

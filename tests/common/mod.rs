@@ -50,9 +50,11 @@ impl Sandbox {
     /// Replaces `curl` with a shell snippet. Each call is logged first.
     pub fn stub_curl(&self, body: &str) {
         let script = format!("#!/bin/sh\necho \"$@\" >> \"$HOME/curl.log\"\n{body}\n");
-        let path = self.home.join("bin/curl");
-        fs::write(&path, script).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        let draft = self.home.join("bin/curl.draft");
+        fs::write(&draft, script).unwrap();
+        fs::set_permissions(&draft, fs::Permissions::from_mode(0o755)).unwrap();
+        place_executable(&draft, &self.home.join("bin/curl"));
+        fs::remove_file(draft).unwrap();
     }
 
     /// A `curl` that answers like the exchange-rate service.
@@ -149,8 +151,7 @@ impl Sandbox {
     pub fn installed_binary(&self) -> PathBuf {
         let path = self.home.join(".local/bin/track-usage");
         if !path.exists() {
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::copy(BIN, &path).unwrap();
+            place_executable(Path::new(BIN), &path);
         }
         path
     }
@@ -160,6 +161,18 @@ impl Drop for Sandbox {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.home);
     }
+}
+
+/// Puts an executable in place by way of `cp`, rather than writing it from
+/// this process. Tests run on several threads, and on Linux a file can't be
+/// executed while anything holds it open for writing. If another thread forks
+/// while our write handle is open, its child briefly holds that handle too,
+/// and running the file straight afterwards fails with "text file busy". A
+/// file written by `cp` has no such heir.
+pub fn place_executable(from: &Path, to: &Path) {
+    fs::create_dir_all(to.parent().unwrap()).unwrap();
+    let status = Command::new("/bin/cp").arg(from).arg(to).status().unwrap();
+    assert!(status.success(), "couldn't copy {from:?} to {to:?}");
 }
 
 /// Runs a command with `input` on stdin, the way Claude Code runs a status
