@@ -106,12 +106,14 @@ fn hostile_input_never_breaks_the_line() {
 fn usage_shows_at_once_without_waiting_for_a_trend_sample() {
     let sandbox = Sandbox::new();
     sandbox.render(&payload(SESSION_A, 1.0, 62.3));
-    let before = fs::read(sandbox.state("ledger.json")).unwrap();
-    // A moment later the percentage has moved. It's shown straight away, but
-    // it's too soon for another trend sample, so nothing is written.
+    // A moment later the percentage has moved. It's shown straight away and
+    // remembered for the other sessions, but it's too soon for another trend
+    // sample, so the history the estimate is built on doesn't grow.
     let out = sandbox.render(&payload(SESSION_A, 1.0, 62.4));
     assert!(out.contains("5h 37.6% left"), "{out}");
-    assert_eq!(fs::read(sandbox.state("ledger.json")).unwrap(), before);
+    let ledger = sandbox.ledger();
+    assert_eq!(ledger["trend"].as_array().unwrap().len(), 1);
+    assert_eq!(ledger["limits"]["five_hour"][0].as_f64(), Some(62.4));
 }
 
 #[test]
@@ -153,16 +155,63 @@ fn time_to_limit_and_window_reset() {
     let out = sandbox.render(&payload(SESSION_A, 1.0, 50.0));
     assert!(out.contains("5h 50% left · limit ~25m (2h00m)"), "{out}");
 
-    // If the window resets before then, there's nothing to worry about.
+    // A later reset time means a new window. Usage starts over, and the old
+    // trend is discarded along with its estimate.
+    let mut next = payload(SESSION_A, 1.0, 1.0);
+    next["rate_limits"]["five_hour"]["resets_at"] = json!(now + 5 * 3600 + 30);
+    let out = sandbox.render(&next);
+    assert!(out.contains("5h 99% left (5h00m)"), "{out}");
+    assert_eq!(sandbox.ledger()["trend"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn safe_when_the_window_resets_before_the_limit() {
+    let sandbox = Sandbox::new();
+    let now = now();
+    let seed = json!({ "version": 1, "trend": [[now - 300, 40.0], [now - 30, 49.0]] });
+    sandbox.write(&sandbox.state("ledger.json"), &seed.to_string());
     let mut soon = payload(SESSION_A, 1.0, 50.0);
     soon["rate_limits"]["five_hour"]["resets_at"] = json!(now + 630);
     let out = sandbox.render(&soon);
     assert!(out.contains("5h 50% left · safe (10m)"), "{out}");
+}
 
-    // The percentage dropping means a new window: the old trend is discarded.
-    let out = sandbox.render(&payload(SESSION_A, 1.0, 1.0));
-    assert!(out.contains("5h 99% left (2h00m)"), "{out}");
-    assert_eq!(sandbox.ledger()["trend"].as_array().unwrap().len(), 1);
+#[test]
+fn every_session_shows_the_newest_limits() {
+    let sandbox = Sandbox::new();
+    sandbox.write(&sandbox.config_file(), r#"{"panels": ["5h", "7d"]}"#);
+    let weekly =
+        |p: &mut Value, used: f64| p["rate_limits"]["seven_day"]["used_percentage"] = json!(used);
+
+    // Two sessions open. Both last heard from the API at 40%.
+    sandbox.render(&payload(SESSION_A, 1.0, 40.0));
+    let idle = payload(SESSION_B, 5.0, 40.0);
+    assert_eq!(
+        sandbox.render(&idle),
+        "5h 60% left (2h00m) | 7d 78.8% left (3d11h)"
+    );
+
+    // One of them gets on with some work.
+    let mut busy = payload(SESSION_A, 2.5, 58.0);
+    weekly(&mut busy, 24.0);
+    assert_eq!(
+        sandbox.render(&busy),
+        "5h 42% left (2h00m) | 7d 76% left (3d11h)"
+    );
+
+    // The other is still handed its old numbers, and shows the new ones.
+    assert_eq!(
+        sandbox.render(&idle),
+        "5h 42% left (2h00m) | 7d 76% left (3d11h)"
+    );
+    // Its stale reading hasn't been mistaken for a window reset, which would
+    // have thrown away the history the time-to-limit estimate needs.
+    assert_eq!(sandbox.ledger()["trend"][0][1].as_f64(), Some(40.0));
+
+    // A session with no plan limits in its payload doesn't borrow them.
+    let mut api_key = payload(SESSION_B, 6.0, 0.0);
+    api_key.as_object_mut().unwrap().remove("rate_limits");
+    assert_eq!(sandbox.render(&api_key), "");
 }
 
 #[test]

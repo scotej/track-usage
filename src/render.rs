@@ -297,6 +297,8 @@ pub fn demo(now: i64) -> (Payload, Stats) {
         spent_week: 148.9,
         spent_month: 512.4,
         eta_minutes: Some(51),
+        five_hour: None,
+        weekly: None,
     };
     (payload, stats)
 }

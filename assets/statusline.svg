@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="934" height="177" viewBox="0 0 934 177" role="img" aria-label="track-usage">
+<rect x="0.5" y="0.5" width="933" height="176" rx="11" fill="#0d1117" stroke="#30363d"/>
+<path d="M1 38.5H933" stroke="#30363d"/>
+<circle cx="22" cy="19.5" r="5.5" fill="#f47067"/>
+<circle cx="41" cy="19.5" r="5.5" fill="#c69026"/>
+<circle cx="60" cy="19.5" r="5.5" fill="#57ab5a"/>
+<text x="467" y="24.0" text-anchor="middle" fill="#768390" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="13">track-usage</text>
+<g font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="14" style="white-space:pre" xml:space="preserve">
+<text x="26.0" y="73.0" fill="#768390" textLength="8.4" lengthAdjust="spacing">#</text>
+<text x="42.8" y="73.0" fill="#768390" textLength="25.2" lengthAdjust="spacing">out</text>
+<text x="76.4" y="73.0" fill="#768390" textLength="16.8" lengthAdjust="spacing">of</text>
+<text x="101.6" y="73.0" fill="#768390" textLength="25.2" lengthAdjust="spacing">the</text>
+<text x="135.2" y="73.0" fill="#768390" textLength="25.2" lengthAdjust="spacing">box</text>
+<text x="26.0" y="94.0" fill="#39c5cf" textLength="134.4" lengthAdjust="spacing">~/projects/atlas</text>
+<text x="168.8" y="94.0" fill="#768390" textLength="8.4" lengthAdjust="spacing">|</text>
+<text x="185.6" y="94.0" fill="#768390" textLength="25.2" lengthAdjust="spacing">ctx</text>
+<text x="219.2" y="94.0" fill="#c69026" textLength="25.2" lengthAdjust="spacing">47%</text>
+<text x="252.8" y="94.0" fill="#768390" textLength="8.4" lengthAdjust="spacing">|</text>
+<text x="269.6" y="94.0" fill="#768390" textLength="16.8" lengthAdjust="spacing">5h</text>
+<text x="294.8" y="94.0" fill="#c69026" textLength="25.2" lengthAdjust="spacing">38%</text>
+<text x="328.4" y="94.0" fill="#c69026" textLength="33.6" lengthAdjust="spacing">left</text>
+<text x="370.4" y="94.0" fill="#768390" textLength="8.4" lengthAdjust="spacing">·</text>
+<text x="387.2" y="94.0" fill="#c69026" font-weight="600" textLength="42.0" lengthAdjust="spacing">limit</text>
+<text x="437.6" y="94.0" fill="#c69026" font-weight="600" textLength="33.6" lengthAdjust="spacing">~51m</text>
+<text x="479.6" y="94.0" fill="#768390" textLength="58.8" lengthAdjust="spacing">(2h00m)</text>
+<text x="546.8" y="94.0" fill="#768390" textLength="8.4" lengthAdjust="spacing">|</text>
+<text x="563.6" y="94.0" fill="#768390" textLength="16.8" lengthAdjust="spacing">7d</text>
+<text x="588.8" y="94.0" fill="#57ab5a" textLength="25.2" lengthAdjust="spacing">79%</text>
+<text x="622.4" y="94.0" fill="#57ab5a" textLength="33.6" lengthAdjust="spacing">left</text>
+<text x="664.4" y="94.0" fill="#768390" textLength="58.8" lengthAdjust="spacing">(3d11h)</text>
+<text x="731.6" y="94.0" fill="#768390" textLength="8.4" lengthAdjust="spacing">|</text>
+<text x="748.4" y="94.0" fill="#768390" textLength="33.6" lengthAdjust="spacing">burn</text>
+<text x="790.4" y="94.0" fill="#c9d1d9" textLength="50.4" lengthAdjust="spacing">$40/hr</text>
+<text x="849.2" y="94.0" fill="#768390" textLength="8.4" lengthAdjust="spacing">|</text>
+<text x="866.0" y="94.0" fill="#b083f0" textLength="42.0" lengthAdjust="spacing">$0.42</text>
+<text x="26.0" y="136.0" fill="#768390" textLength="8.4" lengthAdjust="spacing">#</text>
+<text x="42.8" y="136.0" fill="#768390" textLength="42.0" lengthAdjust="spacing">after</text>
+<text x="93.2" y="136.0" fill="#768390" textLength="8.4" lengthAdjust="spacing">a</text>
+<text x="110.0" y="136.0" fill="#768390" textLength="50.4" lengthAdjust="spacing">minute</text>
+<text x="168.8" y="136.0" fill="#768390" textLength="16.8" lengthAdjust="spacing">in</text>
+<text x="194.0" y="136.0" fill="#768390" textLength="25.2" lengthAdjust="spacing">the</text>
+<text x="227.6" y="136.0" fill="#768390" textLength="58.8" lengthAdjust="spacing">control</text>
+<text x="294.8" y="136.0" fill="#768390" textLength="50.4" lengthAdjust="spacing">panel:</text>
+<text x="353.6" y="136.0" fill="#768390" textLength="33.6" lengthAdjust="spacing">your</text>
+<text x="395.6" y="136.0" fill="#768390" textLength="58.8" lengthAdjust="spacing">panels,</text>
+<text x="462.8" y="136.0" fill="#768390" textLength="33.6" lengthAdjust="spacing">your</text>
+<text x="504.8" y="136.0" fill="#768390" textLength="50.4" lengthAdjust="spacing">order,</text>
+<text x="563.6" y="136.0" fill="#768390" textLength="33.6" lengthAdjust="spacing">your</text>
+<text x="605.6" y="136.0" fill="#768390" textLength="67.2" lengthAdjust="spacing">currency</text>
+<text x="26.0" y="157.0" fill="#c9d1d9" textLength="33.6" lengthAdjust="spacing">Opus</text>
+<text x="68.0" y="157.0" fill="#768390" textLength="8.4" lengthAdjust="spacing">·</text>
+<text x="84.8" y="157.0" fill="#768390" textLength="25.2" lengthAdjust="spacing">ctx</text>
+<text x="118.4" y="157.0" fill="#c69026" textLength="25.2" lengthAdjust="spacing">53%</text>
+<text x="152.0" y="157.0" fill="#c69026" textLength="33.6" lengthAdjust="spacing">used</text>
+<text x="194.0" y="157.0" fill="#768390" textLength="8.4" lengthAdjust="spacing">·</text>
+<text x="210.8" y="157.0" fill="#768390" textLength="16.8" lengthAdjust="spacing">5h</text>
+<text x="236.0" y="157.0" fill="#c69026" textLength="25.2" lengthAdjust="spacing">62%</text>
+<text x="269.6" y="157.0" fill="#c69026" textLength="33.6" lengthAdjust="spacing">used</text>
+<text x="311.6" y="157.0" fill="#768390" textLength="8.4" lengthAdjust="spacing">·</text>
+<text x="328.4" y="157.0" fill="#c69026" font-weight="600" textLength="42.0" lengthAdjust="spacing">limit</text>
+<text x="378.8" y="157.0" fill="#c69026" font-weight="600" textLength="33.6" lengthAdjust="spacing">~51m</text>
+<text x="420.8" y="157.0" fill="#768390" textLength="58.8" lengthAdjust="spacing">(2h00m)</text>
+<text x="488.0" y="157.0" fill="#768390" textLength="8.4" lengthAdjust="spacing">·</text>
+<text x="504.8" y="157.0" fill="#768390" textLength="42.0" lengthAdjust="spacing">today</text>
+<text x="555.2" y="157.0" fill="#c9d1d9" textLength="58.8" lengthAdjust="spacing">A$41.39</text>
+<text x="622.4" y="157.0" fill="#768390" textLength="8.4" lengthAdjust="spacing">·</text>
+<text x="639.2" y="157.0" fill="#39c5cf" textLength="42.0" lengthAdjust="spacing">atlas</text>
+</g></svg>

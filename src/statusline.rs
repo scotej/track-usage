@@ -31,7 +31,7 @@ pub fn run() -> i32 {
 
     let paths = Paths::detect();
     let config = Config::load(&paths.config_file());
-    let payload = Payload::parse(&input);
+    let mut payload = Payload::parse(&input);
     let now = util::now();
 
     let stats = ledger::observe(
@@ -40,11 +40,19 @@ pub fn run() -> i32 {
             session: payload.session.as_deref(),
             cost_usd: payload.cost_usd,
             duration_ms: payload.duration_ms,
-            five_hour_used: payload.five_hour.as_ref().map(|w| w.used),
+            five_hour: payload.five_hour.as_ref(),
+            weekly: payload.weekly.as_ref(),
             now,
         },
         config.burn_window.minutes(),
     );
+    // Show the newest limits any session has reported, not only this one's.
+    if stats.five_hour.is_some() {
+        payload.five_hour = stats.five_hour.clone();
+    }
+    if stats.weekly.is_some() {
+        payload.weekly = stats.weekly.clone();
+    }
     let rate = rates::lookup(&paths, &config.currency, now);
 
     let line = render::line(&View {

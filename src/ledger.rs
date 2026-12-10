@@ -1,10 +1,15 @@
 //! The ledger: a small local record of what Claude Code has told us.
 //!
-//! Every render carries the session's running cost and the official 5-hour
-//! usage percentage. On their own those are single numbers. Remembered over
-//! time, across every open session, they become the things worth showing:
-//! how fast money is going out, how much went today, and how long until the
-//! limit at the current pace.
+//! Every render carries the session's running cost and the official usage
+//! percentages. On their own those are single numbers. Remembered over time,
+//! across every open session, they become the things worth showing: how fast
+//! money is going out, how much went today, and how long until the limit at
+//! the current pace.
+//!
+//! It also evens out what the sessions know. Each one only hears about the
+//! rate limits when it talks to the API, so an idle session goes on reporting
+//! whatever was true an hour ago. The ledger keeps the newest reading from
+//! any of them, and every status line shows that.
 //!
 //! Nothing here reads transcripts or prices tokens. The dollar figures are
 //! Claude Code's own, so there's no price table to fall out of date.
@@ -20,6 +25,7 @@ use std::path::Path;
 use serde_json::{json, Map, Value};
 
 use crate::paths::Paths;
+use crate::payload::Window;
 use crate::timefmt;
 use crate::util;
 
@@ -41,13 +47,20 @@ const DAYS_KEPT: i64 = 62;
 const SESSION_RETENTION: i64 = 30 * 86_400;
 /// A session first seen this young has its whole cost counted as new spend.
 const FRESH_SESSION_MS: f64 = 5.0 * 60.0 * 1000.0;
+/// Two readings are of the same rate-limit window if their reset times are
+/// this close.
+const SAME_WINDOW: i64 = 60;
+/// Usage only climbs within a window. A fresh reading this far below what we
+/// have is a real correction; anything closer is two sessions racing.
+const REAL_DROP: f64 = 2.0;
 
 /// What one render observed.
 pub struct Seen<'a> {
     pub session: Option<&'a str>,
     pub cost_usd: Option<f64>,
     pub duration_ms: Option<f64>,
-    pub five_hour_used: Option<f64>,
+    pub five_hour: Option<&'a Window>,
+    pub weekly: Option<&'a Window>,
     pub now: i64,
 }
 
@@ -62,6 +75,17 @@ pub struct Stats {
     pub spent_month: f64,
     /// Minutes until the 5-hour limit at the recent pace.
     pub eta_minutes: Option<i64>,
+    /// The newest reading of each limit from any session. `None` when this
+    /// session's payload didn't carry that limit at all.
+    pub five_hour: Option<Window>,
+    pub weekly: Option<Window>,
+}
+
+/// The newest reading we have of one rate-limit window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Known {
+    used: f64,
+    resets_at: i64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -74,6 +98,8 @@ pub struct Ledger {
     days: BTreeMap<String, f64>,
     /// Recent 5-hour usage as (when, percent used).
     trend: Vec<(i64, f64)>,
+    five_hour: Option<Known>,
+    weekly: Option<Known>,
 }
 
 /// Records an observation and returns the resulting stats. This is the only
@@ -83,15 +109,20 @@ pub fn observe(paths: &Paths, seen: &Seen, burn_window_min: i64) -> Stats {
     let lock = util::try_lock(&paths.ledger_lock());
     let file = paths.ledger_file();
     let mut ledger = Ledger::load(&file);
-    let change = ledger.apply(seen, today);
-    if change != Change::None && lock.is_some() {
+    let applied = ledger.apply(seen, today);
+    if applied.change != Change::None && lock.is_some() {
         ledger.prune(seen.now, today);
         let _ = util::write_atomic(&file, ledger.to_json().as_bytes(), 0o600);
-        if change == Change::NewSession {
+        if applied.change == Change::NewSession {
             util::sweep_stale_tmp(&paths.state_dir, seen.now);
         }
     }
-    ledger.stats(seen.now, today, burn_window_min, seen.five_hour_used)
+    let five_hour_used = applied.five_hour.as_ref().map(|w| w.used);
+    Stats {
+        five_hour: applied.five_hour,
+        weekly: applied.weekly,
+        ..ledger.stats(seen.now, today, burn_window_min, five_hour_used)
+    }
 }
 
 /// Reads the stats without recording anything. For `doctor` and the panel.
@@ -106,6 +137,71 @@ enum Change {
     None,
     Updated,
     NewSession,
+}
+
+/// The result of recording one observation.
+struct Applied {
+    change: Change,
+    five_hour: Option<Window>,
+    weekly: Option<Window>,
+}
+
+/// One limit after folding a session's reading into the shared one.
+#[derive(Default)]
+struct Merged {
+    /// What to show.
+    window: Option<Window>,
+    /// The shared record changed and should be saved.
+    changed: bool,
+    /// A new window began, so the old trend no longer applies.
+    rolled: bool,
+}
+
+/// Folds one session's view of a rate-limit window into the shared record.
+/// `fresh` means the session has just heard back from the API, so its numbers
+/// are the newest there are. Otherwise it may be repeating old news, and it's
+/// only believed when it says usage is higher than we knew.
+fn merge(known: &mut Option<Known>, seen: Option<&Window>, fresh: bool, now: i64) -> Merged {
+    let mut merged = Merged::default();
+    let before = *known;
+    // A window that has ended says nothing about the next one.
+    if known.is_some_and(|k| k.resets_at <= now) {
+        *known = None;
+        merged.changed = true;
+    }
+    let Some(seen) = seen else {
+        return merged;
+    };
+    merged.window = Some(seen.clone());
+    // Without a reset time there's no telling which window a reading belongs
+    // to, so it's shown as given and kept out of the shared record.
+    let Some(resets_at) = seen.resets_at.filter(|at| *at > now) else {
+        return merged;
+    };
+    let adopt = match known {
+        None => true,
+        // A later reset time: a new window has begun.
+        Some(k) if resets_at > k.resets_at + SAME_WINDOW => true,
+        // An earlier one: a view of a window that's already over.
+        Some(k) if resets_at < k.resets_at - SAME_WINDOW => fresh,
+        Some(k) => seen.used > k.used || (fresh && seen.used < k.used - REAL_DROP),
+    };
+    if adopt {
+        let reading = Known {
+            used: seen.used,
+            resets_at,
+        };
+        merged.changed |= *known != Some(reading);
+        merged.rolled = before.is_some_and(|b| (resets_at - b.resets_at).abs() > SAME_WINDOW);
+        *known = Some(reading);
+    }
+    if let Some(k) = known {
+        merged.window = Some(Window {
+            used: k.used,
+            resets_at: Some(k.resets_at),
+        });
+    }
+    merged
 }
 
 impl Ledger {
@@ -134,6 +230,15 @@ impl Ledger {
         }
         ledger.events = series(value.get("events"));
         ledger.trend = series(value.get("trend"));
+        let limit = |name: &str| {
+            let (used, resets_at) = pair(value.get("limits")?.get(name)?)?;
+            Some(Known {
+                used,
+                resets_at: resets_at as i64,
+            })
+        };
+        ledger.five_hour = limit("five_hour");
+        ledger.weekly = limit("seven_day");
         ledger
     }
 
@@ -151,22 +256,30 @@ impl Ledger {
         let list = |items: &[(i64, f64)]| -> Vec<Value> {
             items.iter().map(|(t, x)| json!([t, micro(*x)])).collect()
         };
+        let mut limits = Map::new();
+        for (name, known) in [("five_hour", self.five_hour), ("seven_day", self.weekly)] {
+            if let Some(known) = known {
+                limits.insert(name.to_string(), json!([known.used, known.resets_at]));
+            }
+        }
         json!({
             "version": 1,
             "sessions": sessions,
             "days": days,
             "events": list(&self.events),
             "trend": list(&self.trend),
+            "limits": limits,
         })
         .to_string()
     }
 
-    fn apply(&mut self, seen: &Seen, today: i64) -> Change {
+    fn apply(&mut self, seen: &Seen, today: i64) -> Applied {
         let mut change = Change::None;
+        let mut spent = 0.0;
         let now = seen.now;
 
         if let (Some(id), Some(cost)) = (seen.session, seen.cost_usd) {
-            let spent = match self.sessions.get_mut(id) {
+            spent = match self.sessions.get_mut(id) {
                 Some(entry) => {
                     let last = entry.0;
                     let spent = if cost >= last {
@@ -210,7 +323,19 @@ impl Ledger {
             }
         }
 
-        if let Some(used) = seen.five_hour_used {
+        // Cost only moves when the API answers, and that's also the moment a
+        // session learns the current limits.
+        let fresh = spent > 0.0;
+        let five_hour = merge(&mut self.five_hour, seen.five_hour, fresh, now);
+        let weekly = merge(&mut self.weekly, seen.weekly, fresh, now);
+        if (five_hour.changed || weekly.changed) && change == Change::None {
+            change = Change::Updated;
+        }
+        if five_hour.rolled {
+            self.trend.clear();
+        }
+
+        if let Some(used) = five_hour.window.as_ref().map(|w| w.used) {
             self.trend
                 .retain(|(t, _)| *t >= now - TREND_WINDOW && *t <= now);
             // The percentage only falls when the window rolls over, and the
@@ -233,7 +358,11 @@ impl Ledger {
             }
         }
 
-        change
+        Applied {
+            change,
+            five_hour: five_hour.window,
+            weekly: weekly.window,
+        }
     }
 
     fn prune(&mut self, now: i64, today: i64) {
@@ -293,6 +422,8 @@ impl Ledger {
             spent_week: over(7),
             spent_month: over(30),
             eta_minutes,
+            five_hour: None,
+            weekly: None,
         }
     }
 }
@@ -333,7 +464,8 @@ mod tests {
             session: Some(session),
             cost_usd: Some(cost),
             duration_ms: Some(3_600_000.0),
-            five_hour_used: None,
+            five_hour: None,
+            weekly: None,
             now,
         }
     }
@@ -345,7 +477,10 @@ mod tests {
     #[test]
     fn first_sight_of_an_old_session_is_only_a_baseline() {
         let mut ledger = Ledger::default();
-        assert_eq!(ledger.apply(&seen("a", 12.0, T0), DAY), Change::NewSession);
+        assert_eq!(
+            ledger.apply(&seen("a", 12.0, T0), DAY).change,
+            Change::NewSession
+        );
         let stats = ledger.stats(T0, DAY, 30, None);
         assert_eq!(stats.burn_per_hour, None);
         assert_eq!(stats.spent_today, 0.0);
@@ -368,7 +503,10 @@ mod tests {
         ledger.apply(&seen("a", 1.5, T0 + 600), DAY);
         ledger.apply(&seen("b", 6.5, T0 + 1200), DAY);
         // No change, so nothing to save.
-        assert_eq!(ledger.apply(&seen("b", 6.5, T0 + 1210), DAY), Change::None);
+        assert_eq!(
+            ledger.apply(&seen("b", 6.5, T0 + 1210), DAY).change,
+            Change::None
+        );
 
         let stats = ledger.stats(T0 + 1800, DAY, 30, None);
         assert!(close(stats.spent_today, 2.0));
@@ -434,8 +572,12 @@ mod tests {
     fn eta_follows_the_recent_slope() {
         let mut ledger = Ledger::default();
         let mut look = |used: f64, now: i64| {
+            let window = Window {
+                used,
+                resets_at: None,
+            };
             let mut s = seen("a", 0.0, now);
-            s.five_hour_used = Some(used);
+            s.five_hour = Some(&window);
             ledger.apply(&s, DAY);
             ledger.stats(now, DAY, 30, Some(used)).eta_minutes
         };
@@ -454,13 +596,124 @@ mod tests {
         assert_eq!(ledger.trend.len(), 1);
     }
 
+    /// One session's view of the 5-hour limit at a moment in time.
+    fn reading(
+        ledger: &mut Ledger,
+        session: &str,
+        cost: f64,
+        used: f64,
+        resets_at: i64,
+        now: i64,
+    ) -> Applied {
+        let window = Window {
+            used,
+            resets_at: Some(resets_at),
+        };
+        let mut s = seen(session, cost, now);
+        s.five_hour = Some(&window);
+        s.weekly = Some(&window);
+        ledger.apply(&s, DAY)
+    }
+
+    fn shown(applied: &Applied) -> f64 {
+        applied.five_hour.as_ref().unwrap().used
+    }
+
+    #[test]
+    fn an_idle_session_shows_what_the_busy_one_learned() {
+        let mut ledger = Ledger::default();
+        let reset = T0 + 9000;
+        reading(&mut ledger, "busy", 1.0, 40.0, reset, T0);
+        reading(&mut ledger, "idle", 5.0, 40.0, reset, T0);
+        // The busy session keeps working and its usage climbs...
+        reading(&mut ledger, "busy", 2.0, 55.0, reset, T0 + 300);
+        // ...while the idle one still carries the number from its last reply.
+        let idle = reading(&mut ledger, "idle", 5.0, 40.0, reset + 2, T0 + 310);
+        assert_eq!(shown(&idle), 55.0);
+        assert_eq!(idle.weekly.unwrap().used, 55.0);
+        assert_eq!(idle.change, Change::None);
+        // Its stale number didn't disturb the trend either: fifteen points in
+        // five minutes, forty-five to go.
+        assert_eq!(
+            ledger.stats(T0 + 310, DAY, 30, Some(55.0)).eta_minutes,
+            Some(16)
+        );
+    }
+
+    #[test]
+    fn a_session_that_just_heard_from_the_api_is_believed() {
+        let mut ledger = Ledger::default();
+        let reset = T0 + 9000;
+        reading(&mut ledger, "a", 1.0, 60.0, reset, T0);
+        // No new spend, lower number: old news.
+        assert_eq!(
+            shown(&reading(&mut ledger, "a", 1.0, 50.0, reset, T0 + 10)),
+            60.0
+        );
+        // New spend and a clearly lower number: usage really was adjusted.
+        assert_eq!(
+            shown(&reading(&mut ledger, "a", 1.5, 50.0, reset, T0 + 20)),
+            50.0
+        );
+        // New spend and a number a hair lower: two sessions racing, keep ours.
+        reading(&mut ledger, "b", 1.0, 51.0, reset, T0 + 30);
+        assert_eq!(
+            shown(&reading(&mut ledger, "a", 2.0, 50.0, reset, T0 + 40)),
+            51.0
+        );
+        // Anyone reporting more is always believed.
+        assert_eq!(
+            shown(&reading(&mut ledger, "b", 1.0, 70.0, reset, T0 + 50)),
+            70.0
+        );
+    }
+
+    #[test]
+    fn a_new_window_replaces_the_old_and_restarts_the_trend() {
+        let mut ledger = Ledger::default();
+        let reset = T0 + 600;
+        reading(&mut ledger, "a", 1.0, 80.0, reset, T0);
+        reading(&mut ledger, "a", 2.0, 90.0, reset, T0 + 300);
+        assert_eq!(ledger.trend.len(), 2);
+        // After the reset another session reports from the new window.
+        let next = reading(&mut ledger, "b", 1.0, 3.0, reset + 18_000, T0 + 700);
+        assert_eq!(shown(&next), 3.0);
+        assert_eq!(ledger.trend, vec![(T0 + 700, 3.0)]);
+        // A straggler still describing the old window is corrected.
+        let straggler = reading(&mut ledger, "a", 2.0, 90.0, reset, T0 + 710);
+        assert_eq!(shown(&straggler), 90.0);
+        assert_eq!(ledger.five_hour.unwrap().used, 3.0);
+    }
+
+    #[test]
+    fn nothing_is_invented_for_a_session_without_limits() {
+        let mut ledger = Ledger::default();
+        reading(&mut ledger, "plan", 1.0, 60.0, T0 + 9000, T0);
+        let api_key = ledger.apply(&seen("key", 1.0, T0 + 10), DAY);
+        assert!(api_key.five_hour.is_none() && api_key.weekly.is_none());
+    }
+
+    #[test]
+    fn a_finished_window_is_forgotten() {
+        let mut ledger = Ledger::default();
+        reading(&mut ledger, "a", 1.0, 60.0, T0 + 100, T0);
+        // Past the reset, an old reading is shown as given but not kept.
+        let late = reading(&mut ledger, "a", 1.0, 60.0, T0 + 100, T0 + 200);
+        assert_eq!(shown(&late), 60.0);
+        assert!(ledger.five_hour.is_none());
+    }
+
     #[test]
     fn trend_sampling_is_bounded() {
         let mut ledger = Ledger::default();
         let mut look = |used: f64, now: i64| {
+            let window = Window {
+                used,
+                resets_at: None,
+            };
             let mut s = seen("a", 0.0, now);
-            s.five_hour_used = Some(used);
-            ledger.apply(&s, DAY)
+            s.five_hour = Some(&window);
+            ledger.apply(&s, DAY).change
         };
         assert_ne!(look(10.0, T0), Change::None);
         assert_eq!(look(10.4, T0 + 5), Change::None);
@@ -472,14 +725,21 @@ mod tests {
     #[test]
     fn survives_a_round_trip_and_ignores_junk() {
         let mut ledger = Ledger::default();
+        let window = Window {
+            used: 12.5,
+            resets_at: Some(T0 + 9000),
+        };
         let mut s = seen("a", 1.0, T0);
-        s.five_hour_used = Some(12.5);
+        s.five_hour = Some(&window);
+        s.weekly = Some(&window);
         ledger.apply(&s, DAY);
         ledger.apply(&seen("a", 1.123_456_789, T0 + 30), DAY);
         let back = Ledger::from_value(&serde_json::from_str(&ledger.to_json()).unwrap());
         assert_eq!(back.sessions["a"], (1.123_457, T0 + 30));
         assert_eq!(back.trend, ledger.trend);
         assert_eq!(back.events.len(), 1);
+        assert_eq!(back.five_hour, ledger.five_hour);
+        assert_eq!(back.weekly.unwrap().resets_at, T0 + 9000);
 
         let junk = serde_json::from_str(
             r#"{"sessions":{"a":"x","b":[1]},"events":[[1],"no",[2,"3"]],"days":7}"#,
