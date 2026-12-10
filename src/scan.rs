@@ -64,7 +64,14 @@ const POSITION_KEPT: i64 = 2 * 86_400;
 /// Claude Code keeps transcripts by default.
 const SEEN_DAYS: i64 = 60;
 const SEEN_RECORD: usize = 12;
-const VERSION: u64 = 2;
+/// The layout of the scanner's own state, which holds the long-term history.
+/// A file with any other version is discarded and rebuilt from the
+/// transcripts, and those only go back a month. So don't change this without
+/// also teaching `State::load` to carry the old `days` forward.
+const STATE_VERSION: u64 = 2;
+/// The layout of the summary a render reads. It's rewritten by every scan, so
+/// this one is free to change.
+const SUMMARY_VERSION: u64 = 2;
 
 // ----- what a render reads -----
 
@@ -124,7 +131,7 @@ impl Usage {
     pub fn load(paths: &Paths) -> Usage {
         let Some(value) = util::read(&paths.usage_file())
             .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-            .filter(|value| value.get("version").and_then(Value::as_u64) == Some(VERSION))
+            .filter(|value| value.get("version").and_then(Value::as_u64) == Some(SUMMARY_VERSION))
         else {
             return Usage::default();
         };
@@ -248,7 +255,7 @@ impl State {
         else {
             return State::default();
         };
-        if value.get("version").and_then(Value::as_u64) != Some(VERSION) {
+        if value.get("version").and_then(Value::as_u64) != Some(STATE_VERSION) {
             return State::default();
         }
         let int = |name: &str| value.get(name).and_then(Value::as_i64).unwrap_or(0);
@@ -302,7 +309,7 @@ impl State {
             })
             .collect();
         json!({
-            "version": VERSION,
+            "version": STATE_VERSION,
             "scanned_at": self.scanned_at,
             "last_sweep": self.last_sweep,
             "seen_len": self.seen_len,
@@ -334,7 +341,7 @@ impl State {
             .map(|(minute, figure)| json!([minute, figure.to_json()]))
             .collect();
         json!({
-            "version": VERSION,
+            "version": SUMMARY_VERSION,
             "scanned_at": self.scanned_at,
             "prices": table.updated,
             "days": days,
@@ -1367,7 +1374,7 @@ mod tests {
             &file,
             state
                 .to_json()
-                .replace(&format!("\"version\":{VERSION}"), "\"version\":99"),
+                .replace(&format!("\"version\":{STATE_VERSION}"), "\"version\":99"),
         )
         .unwrap();
         assert_eq!(State::load(&file), State::default());
@@ -1395,7 +1402,7 @@ mod tests {
         fs::write(&file, state.summary_json(table, timefmt::local_day(now))).unwrap();
         let paths_like = util::read(&file).unwrap();
         let value: Value = serde_json::from_str(&paths_like).unwrap();
-        assert_eq!(value["version"].as_u64(), Some(VERSION));
+        assert_eq!(value["version"].as_u64(), Some(SUMMARY_VERSION));
         // Load it the way a render does, through the file.
         let mut usage = Usage {
             scanned_at: now,

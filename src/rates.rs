@@ -1,9 +1,10 @@
 //! Exchange rates, for showing costs in a currency other than US dollars.
 //!
-//! This is the only part of track-usage that touches the network, and only
-//! when a non-USD currency is selected. Rates are fetched at most twice a day
-//! by a detached copy of this binary, so a render never waits on the network:
-//! it uses whatever is cached, or plain dollars until the first fetch lands.
+//! Only used when a non-USD currency is selected. Rates are fetched at most
+//! twice a day by a detached copy of this binary, so a render never waits on
+//! the network: it uses whatever is cached, or plain dollars until the first
+//! fetch lands. (The one other thing fetched is the price table; see
+//! `prices.rs`.)
 
 use std::collections::BTreeMap;
 

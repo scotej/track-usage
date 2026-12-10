@@ -13,6 +13,11 @@ on:
   schedule:
     - cron: "17 5 * * *"
   workflow_dispatch:
+    inputs:
+      heartbeat:
+        description: Write the keepalive note now, instead of waiting 45 days
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -82,10 +87,12 @@ jobs:
       # small commit every so often makes sure of it.
       - name: Keep the schedule alive
         if: always()
+        env:
+          FORCE: ${{ inputs.heartbeat }}
         run: |
           gh workflow enable prices.yml || true
           last=$(git log -1 --format=%ct origin/main)
-          if [ $(( $(date +%s) - last )) -gt $(( 45 * 86400 )) ]; then
+          if [ "$FORCE" = "true" ] || [ $(( $(date +%s) - last )) -gt $(( 45 * 86400 )) ]; then
             git pull --quiet --rebase
             date -u +%Y-%m-%d > .github/last-price-check
             git add .github/last-price-check

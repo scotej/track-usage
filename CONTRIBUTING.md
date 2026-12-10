@@ -73,6 +73,12 @@ unpriced and the figure marked with a `+`. It never borrows a similar model's
 price. Token counts are stored, not dollars, so history is re-priced when the
 table catches up.
 
+**Don't lose history.** The scanner's state holds daily totals going back more
+than a year, long after Claude Code has deleted the transcripts they came
+from. They can't be rebuilt. If you change the layout of `scan.json`, carry
+the old `days` forward rather than starting again; the comment on
+`STATE_VERSION` in `src/scan.rs` says the same.
+
 **Trust nothing that arrives from outside.** A fetched price table has to pass
 the same checks as the built-in one before it's used. The payload on stdin,
 the transcripts and every state file are read on the assumption that they
