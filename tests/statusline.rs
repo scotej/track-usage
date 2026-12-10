@@ -136,12 +136,14 @@ fn a_busy_lock_never_holds_up_a_render() {
     assert_eq!(fs::read(sandbox.state("ledger.json")).unwrap(), before);
     drop(lock);
 
-    let out = sandbox.render(&payload(SESSION_A, 3.0, 70.0));
-    assert!(out.contains("burn $24/hr"), "{out}");
-    assert_eq!(
-        sandbox.ledger()["sessions"][SESSION_A][0].as_f64(),
-        Some(3.0)
-    );
+    // Once the lock is free, the next render saves what was skipped. (Retried
+    // because another test thread's freshly forked child can keep our lock
+    // handle alive for a moment after we've let go of it.)
+    wait_for("a render to save the skipped change", || {
+        let out = sandbox.render(&payload(SESSION_A, 3.0, 70.0));
+        assert!(out.contains("burn $24/hr"), "{out}");
+        sandbox.ledger()["sessions"][SESSION_A][0].as_f64() == Some(3.0)
+    });
 }
 
 #[test]
@@ -330,7 +332,7 @@ fn converts_with_a_cached_rate() {
 #[test]
 fn a_missing_rate_is_fetched_once_in_the_background() {
     let sandbox = Sandbox::new();
-    sandbox.stub_rates();
+    sandbox.stub_slow_rates();
     sandbox.write(
         &sandbox.config_file(),
         r#"{"currency": "AUD", "panels": ["cost"]}"#,
@@ -370,7 +372,7 @@ fn a_failed_fetch_backs_off_before_trying_again() {
 #[test]
 fn a_stale_rate_is_still_used_while_it_refreshes() {
     let sandbox = Sandbox::new();
-    sandbox.stub_rates();
+    sandbox.stub_slow_rates();
     sandbox.write(
         &sandbox.config_file(),
         r#"{"currency": "AUD", "panels": ["cost"]}"#,

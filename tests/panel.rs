@@ -39,6 +39,9 @@ impl Panel {
                 &raw mut size,
             );
             assert_eq!(rc, 0, "openpty failed");
+            // Keep both ends out of the other tests' child processes.
+            libc::fcntl(master, libc::F_SETFD, libc::FD_CLOEXEC);
+            libc::fcntl(slave, libc::F_SETFD, libc::FD_CLOEXEC);
             (File::from_raw_fd(master), OwnedFd::from_raw_fd(slave))
         };
         let child = sandbox
@@ -99,20 +102,25 @@ impl Panel {
         }
     }
 
-    fn quit(mut self) -> String {
-        self.press("q");
-        let deadline = Instant::now() + Duration::from_secs(5);
+    /// Waits for the panel to exit and hand the terminal back.
+    fn wait_for_exit(&mut self) {
+        let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             if let Some(status) = self.child.try_wait().unwrap() {
                 assert!(status.success());
                 break;
             }
-            assert!(Instant::now() < deadline, "the panel didn't quit");
+            assert!(Instant::now() < deadline, "the panel didn't exit");
             std::thread::sleep(Duration::from_millis(10));
         }
-        std::thread::sleep(Duration::from_millis(50));
+        // Leaving the alternate screen is the last thing it draws.
+        self.wait_for_text("\x1b[?1049l");
         assert!(self.terminal_is_cooked(), "terminal left in raw mode");
-        self.screen()
+    }
+
+    fn quit(&mut self) {
+        self.press("q");
+        self.wait_for_exit();
     }
 }
 
@@ -140,11 +148,11 @@ fn hiding_a_panel_changes_the_next_render() {
         sandbox.config_file().exists() && !config(&sandbox).contains("context")
     });
     panel.wait_for_text("Saved");
-    let screen = panel.quit();
+    panel.quit();
 
-    // It used the alternate screen and put the terminal back afterwards.
-    assert!(screen.contains("\x1b[?1049h") && screen.contains("\x1b[?1049l"));
-    assert!(screen.ends_with("Saved. Claude Code picks up the change on its next refresh.\r\n"));
+    // It used the alternate screen, put the terminal back, and said goodbye.
+    assert!(panel.screen().contains("\x1b[?1049h"));
+    panel.wait_for_text("Saved. Claude Code picks up the change on its next refresh.\r\n");
 
     let after = sandbox.render(&payload(SESSION_A, 0.42, 62.0));
     assert_eq!(
@@ -218,9 +226,11 @@ fn choosing_a_currency_fetches_its_rate() {
 #[test]
 fn quitting_without_changes_is_silent() {
     let sandbox = Sandbox::new();
-    let panel = Panel::open(&sandbox, 80, 24);
-    let screen = panel.quit();
-    assert!(!screen.contains("Saved."));
+    let mut panel = Panel::open(&sandbox, 80, 24);
+    panel.quit();
+    // Give any parting words time to arrive before checking there were none.
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(!panel.screen().contains("Saved."));
     assert!(!sandbox.config_file().exists());
 }
 
@@ -229,11 +239,5 @@ fn ctrl_c_leaves_cleanly() {
     let sandbox = Sandbox::new();
     let mut panel = Panel::open(&sandbox, 80, 24);
     panel.press("\x03");
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while panel.child.try_wait().unwrap().is_none() {
-        assert!(Instant::now() < deadline, "ctrl-c didn't quit the panel");
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    std::thread::sleep(Duration::from_millis(50));
-    assert!(panel.terminal_is_cooked());
+    panel.wait_for_exit();
 }

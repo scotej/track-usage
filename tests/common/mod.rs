@@ -59,6 +59,17 @@ impl Sandbox {
 
     /// A `curl` that answers like the exchange-rate service.
     pub fn stub_rates(&self) {
+        self.stub_rates_after("");
+    }
+
+    /// The same, but slow to answer. For tests that check what a render shows
+    /// while a fetch is still on its way, which must not depend on who wins
+    /// a race on a busy machine.
+    pub fn stub_slow_rates(&self) {
+        self.stub_rates_after("sleep 1");
+    }
+
+    fn stub_rates_after(&self, first: &str) {
         let mut rates = serde_json::Map::new();
         for (code, rate) in [("USD", 1.0), ("AUD", 1.5), ("EUR", 0.9), ("JPY", 150.0)] {
             rates.insert(code.to_string(), json!(rate));
@@ -67,7 +78,7 @@ impl Sandbox {
             rates.insert(format!("Q{0}{0}", a as char), json!(2.0));
         }
         let body = json!({ "result": "success", "rates": rates });
-        self.stub_curl(&format!("cat <<'JSON'\n{body}\nJSON"));
+        self.stub_curl(&format!("{first}\ncat <<'JSON'\n{body}\nJSON"));
     }
 
     pub fn curl_calls(&self) -> usize {
