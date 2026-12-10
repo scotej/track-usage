@@ -6,11 +6,10 @@
 //! it uses whatever is cached, or plain dollars until the first fetch lands.
 
 use std::collections::BTreeMap;
-use std::os::unix::process::CommandExt;
-use std::process::{Command, Stdio};
 
 use serde_json::{json, Value};
 
+use crate::background;
 use crate::paths::Paths;
 use crate::util;
 
@@ -57,38 +56,14 @@ pub fn lookup(paths: &Paths, code: &str, now: i64) -> Option<f64> {
 }
 
 pub fn refresh_if_stale(paths: &Paths, now: i64) {
-    let fresh = util::age(&paths.rates_file(), now).is_some_and(|age| age < MAX_AGE);
-    let tried_recently =
-        util::age(&paths.rates_attempt(), now).is_some_and(|age| (0..RETRY_AFTER).contains(&age));
-    if fresh || tried_recently {
-        return;
-    }
-    // Stamp the attempt before spawning. Renders arrive in bursts, and without
-    // this each one would start its own fetch until the first finished.
-    util::touch(&paths.rates_attempt());
-    spawn_refresh();
-}
-
-/// Starts `track-usage __refresh-rates` in its own session, so it outlives
-/// this render even if Claude Code cancels it.
-fn spawn_refresh() {
-    let Ok(exe) = std::env::current_exe() else {
-        return;
-    };
-    let mut command = Command::new(exe);
-    command
-        .arg(REFRESH_COMMAND)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    // SAFETY: setsid is async-signal-safe and touches no memory.
-    unsafe {
-        command.pre_exec(|| {
-            libc::setsid();
-            Ok(())
-        });
-    }
-    let _ = command.spawn();
+    background::run_if_stale(
+        REFRESH_COMMAND,
+        &paths.rates_file(),
+        &paths.rates_attempt(),
+        now,
+        MAX_AGE,
+        RETRY_AFTER,
+    );
 }
 
 /// Fetches fresh rates and caches them. Runs in the background refresh, and
@@ -97,16 +72,9 @@ pub fn refresh(paths: &Paths) -> Result<Rates, String> {
     let _lock = util::try_lock(&paths.rates_lock())
         .ok_or_else(|| "another refresh is already running".to_string())?;
     util::touch(&paths.rates_attempt());
-    let output = Command::new("curl")
-        .args(["-fsSL", "--max-time", "8", SOURCE_URL])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .map_err(|_| "curl isn't available, so exchange rates can't be fetched".to_string())?;
-    if !output.status.success() {
-        return Err("couldn't reach the exchange-rate service".to_string());
-    }
-    let table = parse_response(&output.stdout)
+    let body = background::fetch(SOURCE_URL)
+        .map_err(|reason| format!("{reason}, so exchange rates can't be fetched"))?;
+    let table = parse_response(&body)
         .ok_or_else(|| "the exchange-rate service sent something unexpected".to_string())?;
     let body = json!({
         "source": SOURCE_URL,

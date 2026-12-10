@@ -76,6 +76,7 @@ fn set_get_and_reset() {
         "limits        used",
         "burn-window   30",
         "path          full",
+        "price-updates on",
     ] {
         assert!(all.contains(line), "missing {line:?} in:\n{all}");
     }
@@ -197,7 +198,9 @@ fn doctor_before_and_after_install() {
     for expected in [
         "✓ Claude Code runs ~/.local/bin/track-usage statusline",
         "✓ Using the default settings",
-        "✓ Tracking 0 sessions, $0.00 spent today",
+        "✓ No Claude Code transcripts found yet, so there's nothing to add up",
+        "✓ Prices for ",
+        "(built in)",
         "✓ Showing US dollars, no conversion needed",
         "! ~/.local/bin isn't on your PATH",
     ] {
@@ -250,10 +253,128 @@ fn help_and_version() {
         for expected in [
             "track-usage install",
             "track-usage uninstall",
+            "track-usage report [days]",
+            "price-updates",
             "spend-period",
             "dir, model, context, 5h, 7d, burn, cost, spend",
         ] {
             assert!(help.contains(expected), "missing {expected:?}");
         }
     }
+}
+
+/// A million output tokens on Opus 5.5: twenty dollars.
+fn twenty_dollars(id: &str, session: &str, at: i64) -> String {
+    simple(id, session, "claude-opus-5-5", at, 0, 1_000_000)
+}
+
+#[test]
+fn report_adds_up_the_transcripts() {
+    let sandbox = Sandbox::new();
+    assert!(sandbox
+        .ok(&["report"])
+        .contains("Nothing in your Claude Code transcripts"));
+
+    let now = now();
+    sandbox.append(
+        &sandbox.transcript(SESSION_A),
+        &[
+            twenty_dollars("a1", SESSION_A, now),
+            twenty_dollars("a2", SESSION_A, now - 2 * 86_400),
+            simple(
+                "a3",
+                SESSION_A,
+                "claude-sonnet-5-5",
+                now - 2 * 86_400,
+                1_000_000,
+                0,
+            ),
+            simple("a4", SESSION_A, "claude-future-9", now - 2 * 86_400, 500, 0),
+            twenty_dollars("old", SESSION_A, now - 20 * 86_400),
+        ],
+    );
+    // A report reads the transcripts itself; no render has to have happened.
+    // Column widths aren't the point here, so compare with spacing squashed.
+    let squash = |text: String| {
+        text.lines()
+            .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let day = |back: i64| iso(now - back * 86_400)[..10].to_string();
+    let out = squash(sandbox.ok(&["report"]));
+    for expected in [
+        "Spend from your Claude Code transcripts, at list prices".to_string(),
+        format!("{} 2.0M $22.00+", day(2)),
+        format!("{} 1.0M $20.00", day(0)),
+        "7 days 3.0M $42.00+".to_string(),
+        "claude-opus-5-5 2.0M $40.00 95%".to_string(),
+        "claude-sonnet-5-5 1.0M $2.00 5%".to_string(),
+        "claude-future-9 500 $0.00+ 0%".to_string(),
+        "+ Some usage is on a model with no price yet, so it isn't in the totals.".to_string(),
+    ] {
+        assert!(out.contains(&expected), "missing {expected:?} in:\n{out}");
+    }
+    assert!(!out.contains(&day(20)));
+    // A longer look back takes in the older day.
+    assert!(squash(sandbox.ok(&["report", "30"])).contains("30 days 4.0M $62.00+"));
+
+    // In the user's currency when a rate is already on hand.
+    sandbox.write(&sandbox.config_file(), r#"{"currency": "AUD"}"#);
+    sandbox.write(&sandbox.state("rates.json"), r#"{"rates": {"AUD": 1.5}}"#);
+    assert!(sandbox.ok(&["report", "1"]).contains("A$30.00"));
+    assert_eq!(sandbox.network_calls(), 0);
+
+    let output = sandbox.run(&["report", "soon"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(text(&output.stderr).contains("Usage: track-usage report [days]"));
+}
+
+#[test]
+fn doctor_checks_estimates_against_claude_codes_own_figures() {
+    let sandbox = Sandbox::new();
+    sandbox.write(&sandbox.config_file(), r#"{"panels": ["cost"]}"#);
+    let now = now();
+    sandbox.append(
+        &sandbox.transcript(SESSION_A),
+        &[
+            twenty_dollars("a1", SESSION_A, now - 30),
+            twenty_dollars("a2", SESSION_A, now - 20),
+        ],
+    );
+    // Claude Code reports $40.20 for the session: half a percent away.
+    sandbox.render(&payload(SESSION_A, 40.2, 10.0));
+    let out = text(&sandbox.run(&["doctor"]).stdout);
+    assert!(
+        out.contains("✓ Read 2 requests from your transcripts, $"),
+        "{out}"
+    );
+    assert!(
+        out.contains("✓ Estimates are within 0.5% of Claude Code's own figures (1 session)"),
+        "{out}"
+    );
+
+    // If Claude Code's figure and ours part company, the price table is suspect.
+    sandbox.render(&payload(SESSION_A, 80.0, 10.0));
+    let out = text(&sandbox.run(&["doctor"]).stdout);
+    assert!(
+        out.contains("! Estimates differ from Claude Code's own figures by up to 50% (1 session). The price table may be out of date"),
+        "{out}"
+    );
+
+    // Usage on a model nobody has priced yet is called out by name.
+    sandbox.append(
+        &sandbox.transcript(SESSION_A),
+        &[simple("a3", SESSION_A, "claude-future-9", now - 10, 500, 0)],
+    );
+    let out = text(&sandbox.run(&["doctor"]).stdout);
+    assert!(out.contains("! No price yet for claude-future-9."), "{out}");
+
+    // With updates off, it says so.
+    sandbox.ok(&["set", "price-updates", "off"]);
+    let out = text(&sandbox.run(&["doctor"]).stdout);
+    assert!(
+        out.contains("(built in). Price updates are switched off"),
+        "{out}"
+    );
 }

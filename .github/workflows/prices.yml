@@ -1,0 +1,96 @@
+name: Prices
+
+# Keeps prices.json in step with Anthropic's published model prices, with
+# nobody watching. Installed copies of track-usage fetch that file about once
+# a day, so a new model is priced everywhere without a release.
+#
+# It needs no secrets and no AI. scripts/update-prices.py reads Anthropic's
+# pricing page and LiteLLM's price list, and only publishes what the two
+# agree on and what passes its sanity checks. If something looks off it
+# changes nothing for that model and opens an issue instead.
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  actions: write
+
+concurrency: prices
+
+jobs:
+  update:
+    name: Update the price table
+    # Forks have no business publishing prices.
+    if: github.repository == 'scotej/track-usage'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Look for changes
+        id: update
+        run: |
+          set +e
+          python3 scripts/update-prices.py > report.txt 2>&1
+          echo "status=$?" >> "$GITHUB_OUTPUT"
+          cat report.txt
+
+      - name: Publish
+        if: steps.update.outputs.status != '1'
+        run: |
+          if git diff --quiet -- prices.json; then
+            echo "Nothing to publish."
+            exit 0
+          fi
+          # The binary has its own, stricter reader. Make sure it accepts the
+          # new table before anyone's status line is asked to.
+          python3 scripts/test_update_prices.py
+          cargo test --locked --bin track-usage prices::
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --quiet -m "Update model prices" -m "$(grep -E '^(added|changed) ' report.txt)" prices.json
+          git push
+
+      - name: Ask for a look if something was off
+        if: steps.update.outputs.status != '0'
+        run: |
+          title="Price update needs a look"
+          # One open issue is enough; don't pile a new one on every day.
+          open=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq 'length')
+          if [ "$open" = "0" ]; then
+            {
+              echo "The scheduled price update ran into something it wouldn't decide on its own."
+              echo "Nothing questionable was published. Its report:"
+              echo
+              echo '```'
+              cat report.txt
+              echo '```'
+              echo
+              echo "Close this once it's sorted; a new one opens if the problem comes back."
+            } > issue.md
+            gh issue create --title "$title" --body-file issue.md
+          fi
+
+      # GitHub switches off scheduled workflows in public repositories after
+      # 60 days without activity. Re-enabling it resets that clock, and a
+      # small commit every so often makes sure of it.
+      - name: Keep the schedule alive
+        if: always()
+        run: |
+          gh workflow enable prices.yml || true
+          last=$(git log -1 --format=%ct origin/main)
+          if [ $(( $(date +%s) - last )) -gt $(( 45 * 86400 )) ]; then
+            git pull --quiet --rebase
+            date -u +%Y-%m-%d > .github/last-price-check
+            git add .github/last-price-check
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit --quiet -m "Note the latest price check"
+            git push
+          fi

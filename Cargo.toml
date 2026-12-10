@@ -1,6 +1,6 @@
 [package]
 name = "track-usage"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.89"
 description = "A status line for Claude Code: limits, burn rate and spend, in your own currency."
@@ -13,7 +13,9 @@ exclude = ["assets/", "scripts/", ".github/"]
 
 [dependencies]
 libc = "0.2"
-serde = "1"
+# Already in the build through serde_json; used to skim transcripts quickly.
+memchr = "2"
+serde = { version = "1", features = ["derive"] }
 # preserve_order keeps the key order of settings.json when we add our hook;
 # arbitrary_precision keeps every number in it exactly as written.
 serde_json = { version = "1", features = ["preserve_order", "arbitrary_precision"] }

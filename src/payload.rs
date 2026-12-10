@@ -25,8 +25,9 @@ pub struct Payload {
     pub five_hour: Option<Window>,
     pub weekly: Option<Window>,
     pub cost_usd: Option<f64>,
-    pub duration_ms: Option<f64>,
     pub session: Option<String>,
+    /// Where Claude Code is writing this session's transcript.
+    pub transcript: Option<String>,
 }
 
 impl Payload {
@@ -46,8 +47,8 @@ impl Payload {
             five_hour: window(dig(&root, &["rate_limits", "five_hour"])),
             weekly: window(dig(&root, &["rate_limits", "seven_day"])),
             cost_usd: number(dig(&root, &["cost", "total_cost_usd"])).filter(|c| *c >= 0.0),
-            duration_ms: number(dig(&root, &["cost", "total_duration_ms"])),
             session: text(dig(&root, &["session_id"])).filter(|s| is_safe_id(s)),
+            transcript: text(dig(&root, &["transcript_path"])),
         }
     }
 }

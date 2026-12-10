@@ -8,7 +8,9 @@ use crate::currency::Money;
 use crate::install::{self, Hook};
 use crate::ledger;
 use crate::paths::Paths;
+use crate::prices::Table;
 use crate::rates;
+use crate::scan;
 use crate::timefmt;
 use crate::util;
 
@@ -69,26 +71,21 @@ pub fn run() -> i32 {
         ),
     });
 
-    checks.push(
-        if util::try_lock(&paths.state_dir.join("doctor.lock")).is_some() {
-            let _ = std::fs::remove_file(paths.state_dir.join("doctor.lock"));
-            let (stats, sessions) = ledger::peek(&paths, now, config.burn_window.minutes());
-            let spent = Money::new("USD").amount(stats.spent_today);
-            let noun = if sessions == 1 { "session" } else { "sessions" };
-            (
-                Level::Ok,
-                format!("Tracking {sessions} {noun}, {spent} spent today"),
-            )
-        } else {
-            (
-                Level::Fail,
-                format!(
-                    "Can't write to {}, so burn rate and spend won't work",
-                    paths.pretty(&paths.state_dir)
-                ),
-            )
-        },
-    );
+    if util::try_lock(&paths.state_dir.join("doctor.lock")).is_none() {
+        checks.push((
+            Level::Fail,
+            format!(
+                "Can't write to {}, so burn rate and spend won't work",
+                paths.pretty(&paths.state_dir)
+            ),
+        ));
+    } else {
+        let _ = std::fs::remove_file(paths.state_dir.join("doctor.lock"));
+        // Bring the transcript scan up to date first, so what follows
+        // describes now rather than whenever a session last rendered.
+        scan::run(&paths, None);
+        checks.extend(usage_checks(&paths, &config, now));
+    }
 
     if config.currency == "USD" {
         checks.push((
@@ -160,6 +157,107 @@ pub fn run() -> i32 {
         _ => println!("Something needs fixing above."),
     }
     i32::from(failed > 0)
+}
+
+/// What the transcripts and the price table have to say for themselves.
+fn usage_checks(paths: &Paths, config: &Config, now: i64) -> Vec<(Level, String)> {
+    let mut checks = Vec::new();
+    let table = Table::load(paths);
+    let snapshot = scan::snapshot(paths);
+    let dollars = Money::new("USD");
+
+    let today = timefmt::day_key(timefmt::local_day(now));
+    let spent_today = snapshot
+        .days
+        .get(&today)
+        .map(|models| scan::price(&table, models))
+        .unwrap_or_default();
+    checks.push((
+        Level::Ok,
+        match snapshot.requests {
+            0 => "No Claude Code transcripts found yet, so there's nothing to add up".to_string(),
+            n => format!(
+                "Read {n} requests from your transcripts, {} spent today",
+                dollars.amount(spent_today.usd)
+            ),
+        },
+    ));
+
+    let built_in = Table::embedded().updated;
+    let origin = if table.updated > built_in {
+        "fetched"
+    } else {
+        "built in"
+    };
+    let updates = if config.price_updates {
+        ""
+    } else {
+        ". Price updates are switched off"
+    };
+    checks.push((
+        Level::Ok,
+        format!(
+            "Prices for {} models, last changed {} ({origin}){updates}",
+            table.len(),
+            table.updated
+        ),
+    ));
+
+    // Models seen in the last 30 days that the table has no price for.
+    let oldest = timefmt::day_key(timefmt::local_day(now) - 30);
+    let mut unpriced: Vec<&str> = snapshot
+        .days
+        .range(oldest..)
+        .flat_map(|(_, models)| models.iter())
+        .filter(|(key, tokens)| !tokens.is_zero() && !table.knows(key))
+        .map(|(key, _)| key.as_str())
+        .collect();
+    unpriced.sort_unstable();
+    unpriced.dedup();
+    if !unpriced.is_empty() {
+        checks.push((
+            Level::Warn,
+            format!(
+                "No price yet for {}. That usage is left out of the totals, which show a + until the price table catches up",
+                unpriced.join(", ")
+            ),
+        ));
+    }
+
+    // Claude Code works out a cost for each session itself. Where we have
+    // both figures for the same finished stretch of work, they should agree.
+    // If they drift apart, the price table is the first suspect.
+    let mut worst: f64 = 0.0;
+    let mut compared = 0;
+    for (id, (reported, when)) in ledger::reported(paths) {
+        let Some(session) = snapshot.sessions.get(&id) else {
+            continue;
+        };
+        let estimate = scan::price(&table, &session.models);
+        let settled = session.last <= when + 60;
+        if reported >= 1.0 && settled && !estimate.partial {
+            worst = worst.max((estimate.usd / reported - 1.0).abs());
+            compared += 1;
+        }
+    }
+    if compared > 0 {
+        let noun = if compared == 1 { "session" } else { "sessions" };
+        let percent = (worst * 1000.0).round() / 10.0;
+        checks.push(if worst <= 0.05 {
+            (
+                Level::Ok,
+                format!("Estimates are within {percent}% of Claude Code's own figures ({compared} {noun})"),
+            )
+        } else {
+            (
+                Level::Warn,
+                format!(
+                    "Estimates differ from Claude Code's own figures by up to {percent}% ({compared} {noun}). The price table may be out of date"
+                ),
+            )
+        });
+    }
+    checks
 }
 
 /// The program path inside a hook command like `~/.local/bin/track-usage statusline`.

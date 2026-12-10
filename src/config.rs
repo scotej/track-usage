@@ -190,6 +190,8 @@ pub struct Config {
     pub burn_window: BurnWindow,
     pub path: PathStyle,
     pub separator: Separator,
+    /// Whether to fetch the current model price table about once a day.
+    pub price_updates: bool,
 }
 
 impl Default for Config {
@@ -202,12 +204,13 @@ impl Default for Config {
             burn_window: BurnWindow::Half,
             path: PathStyle::Full,
             separator: Separator::Pipe,
+            price_updates: true,
         }
     }
 }
 
 /// The settings `track-usage set` understands, with what each accepts.
-pub const KEYS: [&str; 7] = [
+pub const KEYS: [&str; 8] = [
     "panels",
     "currency",
     "limits",
@@ -215,6 +218,7 @@ pub const KEYS: [&str; 7] = [
     "burn-window",
     "path",
     "separator",
+    "price-updates",
 ];
 
 impl Config {
@@ -267,6 +271,9 @@ impl Config {
         if let Some(v) = field("separator").and_then(|s| Separator::parse(&s)) {
             cfg.separator = v;
         }
+        if let Some(v) = map.get("price_updates").and_then(Value::as_bool) {
+            cfg.price_updates = v;
+        }
         cfg
     }
 
@@ -279,6 +286,7 @@ impl Config {
             "burn_window": self.burn_window.minutes(),
             "path": self.path.id(),
             "separator": self.separator.id(),
+            "price_updates": self.price_updates,
         });
         let mut text = serde_json::to_string_pretty(&value).unwrap_or_default();
         text.push('\n');
@@ -304,6 +312,7 @@ impl Config {
             "burn-window" => self.burn_window.id().to_string(),
             "path" => self.path.id().to_string(),
             "separator" => self.separator.id().to_string(),
+            "price-updates" => on_off(self.price_updates).to_string(),
             _ => return None,
         })
     }
@@ -362,9 +371,24 @@ impl Config {
                 self.separator =
                     Separator::parse(value).ok_or_else(|| expected(Separator::ids()))?
             }
+            "price-updates" => {
+                self.price_updates = match value.trim().to_ascii_lowercase().as_str() {
+                    "on" | "true" | "yes" => true,
+                    "off" | "false" | "no" => false,
+                    _ => return Err(expected("on | off".to_string())),
+                }
+            }
             _ => unreachable!("canonical_key only returns known keys"),
         }
         Ok(())
+    }
+}
+
+fn on_off(on: bool) -> &'static str {
+    if on {
+        "on"
+    } else {
+        "off"
     }
 }
 

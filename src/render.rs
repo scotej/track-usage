@@ -5,9 +5,9 @@
 
 use crate::config::{Config, Limits, Panel, PathStyle, Period};
 use crate::currency::Money;
-use crate::ledger::Stats;
 use crate::paths::tilde;
 use crate::payload::{Payload, Window};
+use crate::scan::Figure;
 use crate::timefmt::countdown;
 
 const DIM: &str = "2";
@@ -18,6 +18,18 @@ const YELLOW: &str = "33";
 const RED: &str = "31";
 
 const WEEK: i64 = 7 * 86_400;
+
+/// The figures that come from memory rather than from this one payload.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Stats {
+    /// Dollars per hour across every session, from the transcripts.
+    pub burn_per_hour: Option<Figure>,
+    pub spent_today: Figure,
+    pub spent_week: Figure,
+    pub spent_month: Figure,
+    /// Minutes until the 5-hour limit at the recent pace.
+    pub eta_minutes: Option<i64>,
+}
 
 pub struct View<'a> {
     pub payload: &'a Payload,
@@ -135,13 +147,16 @@ fn render_panel(view: &View, panel: Panel, squeeze: Squeeze) -> Option<String> {
             Some(limit(view, "7d", window, eta, squeeze))
         }
         Panel::Burn => {
-            let burn = view.stats.burn_per_hour.filter(|b| *b >= 0.005)?;
+            let burn = view
+                .stats
+                .burn_per_hour
+                .filter(|b| b.usd >= 0.005 || b.partial)?;
             let (money, rate) = money(view);
-            Some(format!(
-                "{} {}",
-                paint(color, DIM, "burn"),
-                money.per_hour(burn * rate)
-            ))
+            let mut text = money.per_hour(burn.usd * rate);
+            if burn.partial {
+                text = text.replace("/hr", "+/hr");
+            }
+            Some(format!("{} {text}", paint(color, DIM, "burn")))
         }
         Panel::Cost => {
             let cost = payload.cost_usd?;
@@ -155,10 +170,13 @@ fn render_panel(view: &View, panel: Panel, squeeze: Squeeze) -> Option<String> {
                 Period::Month => ("month", view.stats.spent_month),
             };
             let (money, rate) = money(view);
+            // A plus sign says some usage was on a model we have no price
+            // for yet, so the true figure is higher.
+            let more = if spent.partial { "+" } else { "" };
             Some(format!(
-                "{} {}",
+                "{} {}{more}",
                 paint(color, DIM, label),
-                money.amount(spent * rate)
+                money.amount(spent.usd * rate)
             ))
         }
     }
@@ -288,17 +306,19 @@ pub fn demo(now: i64) -> (Payload, Stats) {
             resets_at: Some(now + 3 * 86_400 + 11 * 3600 + 30),
         }),
         cost_usd: Some(0.42),
-        duration_ms: Some(1_500_000.0),
         session: None,
+        transcript: None,
+    };
+    let whole = |usd: f64| Figure {
+        usd,
+        partial: false,
     };
     let stats = Stats {
-        burn_per_hour: Some(39.6),
-        spent_today: 27.3,
-        spent_week: 148.9,
-        spent_month: 512.4,
+        burn_per_hour: Some(whole(39.6)),
+        spent_today: whole(27.3),
+        spent_week: whole(148.9),
+        spent_month: whole(512.4),
         eta_minutes: Some(51),
-        five_hour: None,
-        weekly: None,
     };
     (payload, stats)
 }
@@ -352,6 +372,7 @@ mod tests {
             burn_window: BurnWindow::Hour,
             path: PathStyle::Name,
             separator: Separator::Dot,
+            price_updates: true,
         };
         assert_eq!(
             plain(&config, &payload, &stats, Some(1.5)),
@@ -368,6 +389,30 @@ mod tests {
         };
         assert!(plain(&config, &payload, &stats, None).ends_with("burn $40/hr | $0.42"));
         assert!(plain(&config, &payload, &stats, Some(1.5)).ends_with("burn A$59/hr | A$0.63"));
+    }
+
+    #[test]
+    fn a_plus_marks_figures_missing_some_usage() {
+        let (payload, mut stats) = demo(NOW);
+        let config = Config {
+            panels: vec![Panel::Burn, Panel::Spend],
+            ..Config::default()
+        };
+        stats.burn_per_hour = Some(Figure {
+            usd: 39.6,
+            partial: true,
+        });
+        stats.spent_today.partial = true;
+        assert_eq!(
+            plain(&config, &payload, &stats, Some(1.0)),
+            "burn $40+/hr | today $27.30+"
+        );
+        // Usage with no price at all still shows, as a bare lower bound.
+        stats.burn_per_hour = Some(Figure {
+            usd: 0.0,
+            partial: true,
+        });
+        assert!(plain(&config, &payload, &stats, Some(1.0)).starts_with("burn $0.0+/hr"));
     }
 
     #[test]

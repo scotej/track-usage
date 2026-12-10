@@ -57,8 +57,11 @@ jobs:
           cargo "+$msrv" build --locked
 
   scripts:
-    name: Shell scripts
+    name: Scripts
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - run: shellcheck install.sh scripts/*.sh
+      # The price updater runs unattended, so what it will and won't publish
+      # is tested here, offline.
+      - run: python3 scripts/test_update_prices.py

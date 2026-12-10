@@ -119,7 +119,7 @@ impl Money {
     }
 }
 
-/// Fixed decimals, with thousands separators once there are five digits.
+/// Fixed decimals, with thousands separators.
 fn grouped(value: f64, decimals: usize) -> String {
     let text = format!("{:.*}", decimals, value.max(0.0));
     let (whole, fraction) = match text.split_once('.') {
@@ -127,7 +127,7 @@ fn grouped(value: f64, decimals: usize) -> String {
         None => (text.as_str(), None),
     };
     let mut out = String::with_capacity(text.len() + 4);
-    if whole.len() >= 5 {
+    if whole.len() >= 4 {
         for (i, digit) in whole.chars().enumerate() {
             if i > 0 && (whole.len() - i) % 3 == 0 {
                 out.push(',');
@@ -151,7 +151,8 @@ mod tests {
     #[test]
     fn amounts() {
         assert_eq!(Money::new("USD").amount(0.6), "$0.60");
-        assert_eq!(Money::new("AUD").amount(1234.5), "A$1234.50");
+        assert_eq!(Money::new("AUD").amount(1234.5), "A$1,234.50");
+        assert_eq!(Money::new("AUD").amount(999.5), "A$999.50");
         assert_eq!(Money::new("AUD").amount(12345.678), "A$12,345.68");
         assert_eq!(Money::new("JPY").amount(1234567.2), "¥1,234,567");
         assert_eq!(Money::new("CHF").amount(12.4), "CHF 12.40");
@@ -164,7 +165,7 @@ mod tests {
         assert_eq!(Money::new("AUD").per_hour(60.4), "A$60/hr");
         assert_eq!(Money::new("USD").per_hour(4.24), "$4.2/hr");
         assert_eq!(Money::new("USD").per_hour(9.96), "$10/hr");
-        assert_eq!(Money::new("JPY").per_hour(9120.0), "¥9120/hr");
+        assert_eq!(Money::new("JPY").per_hour(9120.0), "¥9,120/hr");
         assert_eq!(Money::new("IDR").per_hour(652_000.0), "Rp652,000/hr");
     }
 

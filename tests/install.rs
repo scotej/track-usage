@@ -232,12 +232,18 @@ fn uninstall_removes_every_trace() {
     sandbox.write(&sandbox.settings_file(), SETTINGS);
     run(&sandbox, &["install"]);
     run(&sandbox, &["set", "limits", "used"]);
+    run(&sandbox, &["set", "price-updates", "off"]);
     let binary = sandbox.installed_binary();
     feed(
         sandbox.command_for(&binary, &["statusline"]),
         &payload(SESSION_A, 1.0, 10.0).to_string(),
     );
     assert!(sandbox.config_file().exists() && sandbox.state("ledger.json").exists());
+    // Let the background transcript scan finish, so it isn't still writing
+    // while everything is being removed.
+    wait_for("the transcript scan", || {
+        sandbox.state("usage.json").exists()
+    });
 
     let output = run(&sandbox, &["uninstall"]);
     assert!(output.status.success());

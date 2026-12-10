@@ -78,11 +78,13 @@ opening anything.
 | `burn-window` | `15`, `30` or `60` (minutes) |
 | `path` | `full`, `short` or `name` |
 | `separator` | `pipe`, `dot`, `slash` or `space` |
+| `price-updates` | `on` or `off`: whether to fetch current model prices about once a day |
 
 ```sh
 track-usage set panels dir,context,5h,7d,burn,cost
 track-usage get            # show every setting
 track-usage preview        # print a sample line with the current settings
+track-usage report 7       # spend by day and by model, from their transcripts
 track-usage reset          # back to the defaults
 ```
 
@@ -119,4 +121,4 @@ track-usage uninstall
 ```
 
 This restores the previous status line if there was one, then deletes the
-settings, the ledger and the binary.
+settings, everything it has recorded and the binary.

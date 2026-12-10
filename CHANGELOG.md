@@ -2,6 +2,30 @@
 
 Notable changes to track-usage, newest first.
 
+## [0.2.0] - 2026-12-10
+
+Burn rate and spend are now worked out from Claude Code's transcripts instead
+of from what each open session happened to report.
+
+- They cover everything: subagents, background workflows, sessions that never
+  drew a status line, and usage from before track-usage was installed.
+- Requests are counted once however many times a transcript repeats them, and
+  calls made inside a reply, such as an advisor's, are priced at their own
+  model's rate. On real sessions the result is within a percent or two of
+  Claude Code's own figure.
+- `track-usage report [days]` shows spend by day and by model. Daily totals
+  are kept for over a year.
+- Model prices come from a small table that keeps itself current. A scheduled
+  job checks Anthropic's published prices daily against a second source, and
+  installed copies fetch the result about once a day.
+  `track-usage set price-updates off` turns that off.
+- A model with no price yet is left out and the figure marked with a `+`.
+- `track-usage doctor` compares the estimates with the cost Claude Code
+  reports for your sessions, and warns if they drift apart.
+- Amounts of a thousand or more are written with a separator: `$1,234.50`.
+
+The session cost panel still shows Claude Code's own figure.
+
 ## [0.1.1] - 2026-12-10
 
 - `track-usage set` and `reset` now say that the line they echo back uses
@@ -37,5 +61,6 @@ The first release.
 - A one-line installer with checksum verification, and prebuilt binaries for
   macOS and Linux on arm64 and x86_64.
 
+[0.2.0]: https://github.com/scotej/track-usage/releases/tag/v0.2.0
 [0.1.1]: https://github.com/scotej/track-usage/releases/tag/v0.1.1
 [0.1.0]: https://github.com/scotej/track-usage/releases/tag/v0.1.0

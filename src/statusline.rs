@@ -1,18 +1,21 @@
 //! `track-usage statusline`: what Claude Code runs on every refresh.
 //!
-//! Read the payload, note what it says in the ledger, print one line, exit.
+//! Read the payload, note what it says about your limits, add what the last
+//! transcript scan found, print one line, exit.
 //! It always exits 0 and never writes to stderr, because Claude Code blanks
 //! the status line otherwise.
 
 use std::io::{IsTerminal, Read, Write};
 
-use crate::config::Config;
+use crate::config::{Config, Panel};
 use crate::ledger::{self, Seen};
 use crate::paths::Paths;
 use crate::payload::Payload;
+use crate::prices;
 use crate::rates;
-use crate::render::{self, View};
-use crate::util;
+use crate::render::{self, Stats, View};
+use crate::scan::{self, Usage};
+use crate::{timefmt, util};
 
 /// The payload is a few kilobytes. Refuse to slurp something absurd.
 const MAX_INPUT: u64 = 1 << 20;
@@ -34,24 +37,46 @@ pub fn run() -> i32 {
     let mut payload = Payload::parse(&input);
     let now = util::now();
 
-    let stats = ledger::observe(
+    let observed = ledger::observe(
         &paths,
         &Seen {
             session: payload.session.as_deref(),
             cost_usd: payload.cost_usd,
-            duration_ms: payload.duration_ms,
             five_hour: payload.five_hour.as_ref(),
             weekly: payload.weekly.as_ref(),
             now,
         },
-        config.burn_window.minutes(),
     );
     // Show the newest limits any session has reported, not only this one's.
-    if stats.five_hour.is_some() {
-        payload.five_hour = stats.five_hour.clone();
+    if observed.five_hour.is_some() {
+        payload.five_hour = observed.five_hour.clone();
     }
-    if stats.weekly.is_some() {
-        payload.weekly = stats.weekly.clone();
+    if observed.weekly.is_some() {
+        payload.weekly = observed.weekly.clone();
+    }
+
+    // Burn rate and spend come from the transcripts. Reading and pricing them
+    // is left to a background scan; this render adds up what the last one
+    // found. None of it happens unless one of those panels is actually on.
+    let mut stats = Stats {
+        eta_minutes: observed.eta_minutes,
+        ..Stats::default()
+    };
+    let wants_spend = config
+        .panels
+        .iter()
+        .any(|p| matches!(p, Panel::Burn | Panel::Spend));
+    if wants_spend {
+        scan::request_if_due(&paths, now, observed.spent, payload.transcript.as_deref());
+        if config.price_updates {
+            prices::refresh_if_stale(&paths, now);
+        }
+        let spend =
+            Usage::load(&paths).spend(now, timefmt::local_day(now), config.burn_window.minutes());
+        stats.burn_per_hour = spend.burn_per_hour;
+        stats.spent_today = spend.today;
+        stats.spent_week = spend.week;
+        stats.spent_month = spend.month;
     }
     let rate = rates::lookup(&paths, &config.currency, now);
 

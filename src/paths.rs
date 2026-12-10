@@ -11,7 +11,8 @@ pub struct Paths {
     pub config_dir: PathBuf,
     pub state_dir: PathBuf,
     pub claude_dir: PathBuf,
-    ledger_name: String,
+    /// Empty for the default Claude directory, otherwise `-` and a short hash.
+    scope: String,
 }
 
 fn absolute_env(key: &str) -> Option<PathBuf> {
@@ -32,22 +33,17 @@ impl Paths {
         let default_claude = home.join(".claude");
         let claude_dir =
             absolute_env("CLAUDE_CONFIG_DIR").unwrap_or_else(|| default_claude.clone());
-        // Someone running two Claude accounts side by side (one per
-        // CLAUDE_CONFIG_DIR) has two sets of limits, so each gets its own ledger.
-        let ledger_name = if claude_dir == default_claude {
-            "ledger.json".to_string()
+        let scope = if claude_dir == default_claude {
+            String::new()
         } else {
-            format!(
-                "ledger-{:08x}.json",
-                fnv1a(claude_dir.as_os_str().as_encoded_bytes())
-            )
+            format!("-{:08x}", fnv1a(claude_dir.as_os_str().as_encoded_bytes()))
         };
         Paths {
             home,
             config_dir,
             state_dir,
             claude_dir,
-            ledger_name,
+            scope,
         }
     }
 
@@ -55,10 +51,10 @@ impl Paths {
         self.config_dir.join("config.json")
     }
     pub fn ledger_file(&self) -> PathBuf {
-        self.state_dir.join(&self.ledger_name)
+        self.state_dir.join(self.scoped("ledger.json"))
     }
     pub fn ledger_lock(&self) -> PathBuf {
-        self.state_dir.join(format!("{}.lock", self.ledger_name))
+        self.state_dir.join(self.scoped("ledger.json") + ".lock")
     }
     pub fn rates_file(&self) -> PathBuf {
         self.state_dir.join("rates.json")
@@ -68,6 +64,53 @@ impl Paths {
     }
     pub fn rates_lock(&self) -> PathBuf {
         self.state_dir.join("rates.lock")
+    }
+    pub fn prices_file(&self) -> PathBuf {
+        self.state_dir.join("prices.json")
+    }
+    pub fn prices_attempt(&self) -> PathBuf {
+        self.state_dir.join("prices.attempt")
+    }
+    pub fn prices_lock(&self) -> PathBuf {
+        self.state_dir.join("prices.lock")
+    }
+    /// What the scanner has learned from the transcripts, in full.
+    pub fn scan_file(&self) -> PathBuf {
+        self.state_dir.join(self.scoped("scan.json"))
+    }
+    /// The slice of it a render needs.
+    pub fn usage_file(&self) -> PathBuf {
+        self.state_dir.join(self.scoped("usage.json"))
+    }
+    /// Which requests have already been counted.
+    pub fn seen_file(&self) -> PathBuf {
+        self.state_dir.join(self.scoped("seen.bin"))
+    }
+    pub fn scan_attempt(&self) -> PathBuf {
+        self.state_dir.join(self.scoped("scan.attempt"))
+    }
+    pub fn scan_lock(&self) -> PathBuf {
+        self.state_dir.join(self.scoped("scan.lock"))
+    }
+    /// Where Claude Code keeps its transcripts. Older versions used
+    /// `~/.config/claude`, so both are looked in unless a directory was
+    /// chosen explicitly.
+    pub fn transcript_roots(&self) -> Vec<PathBuf> {
+        let mut roots = vec![self.claude_dir.join("projects")];
+        if self.scope.is_empty() {
+            roots.push(self.home.join(".config").join("claude").join("projects"));
+        }
+        roots
+    }
+
+    /// A state file name for this Claude config directory. Someone running
+    /// two Claude accounts side by side (one per CLAUDE_CONFIG_DIR) has two
+    /// sets of limits and two sets of transcripts, so each keeps its own.
+    fn scoped(&self, name: &str) -> String {
+        match name.rsplit_once('.') {
+            Some((stem, extension)) => format!("{stem}{}.{extension}", self.scope),
+            None => format!("{name}{}", self.scope),
+        }
     }
     pub fn install_record(&self) -> PathBuf {
         self.state_dir.join("install.json")

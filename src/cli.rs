@@ -8,6 +8,7 @@ use crate::paths::Paths;
 use crate::rates;
 use crate::render::{self, View};
 use crate::{doctor, statusline, tui, util};
+use crate::{prices, report, scan};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -23,6 +24,7 @@ pub fn run(args: &[String]) -> i32 {
         Some("reset") => reset_command(),
         Some("preview") => preview_command(&rest),
         Some("doctor") => doctor::run(),
+        Some("report") => report::run(&rest),
         Some("help" | "-h" | "--help") => {
             print!("{}", help());
             0
@@ -35,6 +37,11 @@ pub fn run(args: &[String]) -> i32 {
             let _ = rates::refresh(&Paths::detect());
             0
         }
+        Some(prices::REFRESH_COMMAND) => {
+            let _ = prices::refresh(&Paths::detect());
+            0
+        }
+        Some(scan::COMMAND) => scan::run(&Paths::detect(), rest.first().copied()),
         Some(tui::FRAME_COMMAND) => tui::print_frame(&rest),
         Some(other) => {
             eprintln!("track-usage doesn't have a \"{other}\" command. Try: track-usage help");
@@ -79,6 +86,7 @@ Usage:
   track-usage get [setting]
   track-usage reset                go back to the default settings
   track-usage preview              print a sample line using your settings
+  track-usage report [days]        what you've spent, by day and by model
   track-usage doctor               check that everything is wired up
 
 Settings:
@@ -90,6 +98,7 @@ Settings:
   burn-window    {burn}  (minutes)
   path           {path}
   separator      {separator}
+  price-updates  on | off  (fetch current model prices about once a day)
 
 Examples:
   track-usage set currency AUD

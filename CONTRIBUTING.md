@@ -34,9 +34,13 @@ echo '{"cost":{"total_cost_usd":0.42},"context_window":{"remaining_percentage":4
 | --- | --- |
 | `src/statusline.rs` | The command Claude Code runs. Read, record, print, exit. |
 | `src/payload.rs` | Forgiving parser for the JSON Claude Code sends. |
-| `src/ledger.rs` | The remembered state: burn rate, spend, time-to-limit. |
+| `src/ledger.rs` | What the sessions have said about your limits: the time-to-limit trend, and keeping idle sessions current. |
+| `src/scan.rs` | Reads the transcripts for token counts. Where burn rate, spend and reports come from. |
+| `src/prices.rs`, `prices.json` | The model price table, and the checks a table must pass before it's used. |
 | `src/render.rs` | Turns everything into the one line. Pure functions. |
+| `src/background.rs` | Starting detached work so a render never waits. |
 | `src/rates.rs` | Exchange rates, fetched in the background. |
+| `src/report.rs` | `track-usage report`. |
 | `src/install.rs` | Editing `settings.json` without disturbing it. |
 | `src/tui.rs`, `src/term.rs` | The control panel and the bit of terminal handling it needs. |
 | `tests/` | End-to-end tests, including one that drives the panel through a pty. |
@@ -51,19 +55,43 @@ open session. It exits 0 with no output on stderr, whatever it's fed, because
 Claude Code blanks the status line otherwise. Locks are tried, never waited
 on. Files are replaced whole, by rename.
 
-**A render never touches the network.** Exchange rates are fetched by a
-separate, detached run of the binary. In US dollars there are no network
-requests at all.
+**A render never touches the network or the transcripts.** Price tables and
+exchange rates are fetched, and transcripts scanned, by a separate detached
+run of the binary. The render shows whatever the last one left behind.
 
 **One thread, no daemon.** Nothing keeps running when Claude Code isn't. Please
 don't add an async runtime, a thread pool, or a dependency that brings one.
 
-**Don't guess at money.** Cost figures come from Claude Code. There is
-deliberately no table of model prices in here to drift out of date.
+**Count every request once, and price it as it was billed.** The comment at
+the top of `src/scan.rs` lists what that takes. If you change how transcripts
+are read, run `track-usage doctor` against your own sessions: it compares the
+estimate with the cost Claude Code reports, and they should stay within a
+percent or so.
+
+**Don't guess at money.** A model with no entry in the price table is left
+unpriced and the figure marked with a `+`. It never borrows a similar model's
+price. Token counts are stored, not dollars, so history is re-priced when the
+table catches up.
+
+**Trust nothing that arrives from outside.** A fetched price table has to pass
+the same checks as the built-in one before it's used. The payload on stdin,
+the transcripts and every state file are read on the assumption that they
+might be malformed.
 
 **Leave people's files as you found them.** `settings.json` belongs to the
 user. We change one key, keep the rest byte for byte, and can always put the
 old value back.
+
+## How prices stay current
+
+`.github/workflows/prices.yml` runs `scripts/update-prices.py` every day. It
+rebuilds `prices.json` from Anthropic's pricing page and LiteLLM's list, keeps
+only what the two agree on and what passes its sanity checks, and commits the
+result. Anything it won't decide alone becomes an issue rather than a commit.
+The rules for what it will publish are tested offline in
+`scripts/test_update_prices.py`.
+
+To try it by hand: `python3 scripts/update-prices.py --check`.
 
 ## Pictures in the README
 
